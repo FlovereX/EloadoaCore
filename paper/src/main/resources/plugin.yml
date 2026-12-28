@@ -1,0 +1,20 @@
+name: EloadoaCore
+version: 0.1.0
+main: dev.eloadoa.core.paper.EloadoaCorePaper
+api-version: '1.21.11'
+description: Eloadoa network profile dashboard and gameplay telemetry.
+author: Eloadoa Network
+softdepend: [PlaceholderAPI, EloadoaGuilds, Skript]
+commands:
+  profile:
+    description: Open your Eloadoa network profile.
+    aliases: [eprofile]
+    permission: eloadoa.core.use
+    usage: /profile
+permissions:
+  eloadoa.core.use:
+    description: Access the core dashboard and network commands.
+    default: true
+  eloadoa.core.earn:
+    description: Report eligible survival activity and combat statistics.
+    default: true

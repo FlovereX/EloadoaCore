@@ -1,0 +1,68 @@
+package dev.eloadoa.core.protocol;
+
+import dev.eloadoa.core.api.NetworkProfile;
+import java.io.*;
+import java.util.*;
+
+/** Small bounded protocol; identity is taken from the trusted connection, not from a request. */
+public final class Wire {
+    public static final String CHANNEL="eloadoa:core";
+    public static final int MAX_BYTES=16384;
+    private static final int VERSION=1, RESPONSE=20;
+    public enum Kind { PROFILE, ACTIVE, KILL, DEATH }
+    public record Request(Kind kind,UUID nonce) {
+        public Request {Objects.requireNonNull(kind);Objects.requireNonNull(nonce);}
+    }
+    public record Response(UUID nonce,NetworkProfile profile) {
+        public Response {Objects.requireNonNull(nonce);Objects.requireNonNull(profile);}
+    }
+    private Wire(){}
+    @FunctionalInterface private interface Writer {void write(DataOutputStream out)throws IOException;}
+    private static byte[] encode(Writer writer){
+        try{
+            ByteArrayOutputStream b=new ByteArrayOutputStream();
+            try(DataOutputStream out=new DataOutputStream(b)){writer.write(out);}
+            byte[] bytes=b.toByteArray();if(bytes.length>MAX_BYTES)throw new IllegalArgumentException("Message too large");return bytes;
+        }catch(IOException e){throw new IllegalArgumentException("Invalid message",e);}
+    }
+    private static DataInputStream input(byte[] bytes)throws IOException{
+        if(bytes==null||bytes.length<2||bytes.length>MAX_BYTES)throw new IOException("Invalid message length");
+        var in=new DataInputStream(new ByteArrayInputStream(bytes));
+        if(in.readUnsignedByte()!=VERSION)throw new IOException("Protocol mismatch");
+        return in;
+    }
+    private static void uuid(DataOutputStream out,UUID id)throws IOException{out.writeLong(id.getMostSignificantBits());out.writeLong(id.getLeastSignificantBits());}
+    private static UUID uuid(DataInputStream in)throws IOException{return new UUID(in.readLong(),in.readLong());}
+    private static void end(DataInputStream in)throws IOException{if(in.read()!=-1)throw new IOException("Trailing data");}
+    public static byte[] request(Request request){return encode(out->{out.writeByte(VERSION);out.writeByte(request.kind().ordinal());uuid(out,request.nonce());});}
+    public static Request readRequest(byte[] bytes)throws IOException{
+        try(DataInputStream in=input(bytes)){
+            int op=in.readUnsignedByte();
+            if(op>=Kind.values().length)throw new IOException("Unknown request");
+            Request r=new Request(Kind.values()[op],uuid(in));end(in);return r;
+        }
+    }
+    public static byte[] response(Response response){return encode(out->{
+        out.writeByte(VERSION);out.writeByte(RESPONSE);uuid(out,response.nonce());
+        NetworkProfile p=response.profile();uuid(out,p.id());out.writeUTF(p.name());
+        out.writeLong(p.xp());out.writeLong(p.activeMinutes());out.writeLong(p.kills());out.writeLong(p.deaths());
+        out.writeLong(p.joinedAt());out.writeLong(p.seenAt());out.writeInt(p.dailyXp());out.writeInt(p.dailyCap());out.writeBoolean(p.acceptsRequests());
+        out.writeByte(p.friends().size());for(var f:p.friends()){uuid(out,f.id());out.writeUTF(f.name());out.writeBoolean(f.online());}
+        out.writeByte(p.party().size());for(var m:p.party()){uuid(out,m.id());out.writeUTF(m.name());out.writeBoolean(m.leader());}
+    });}
+    public static Response readResponse(byte[] bytes)throws IOException{
+        try(DataInputStream in=input(bytes)){
+            if(in.readUnsignedByte()!=RESPONSE)throw new IOException("Not a profile response");
+            UUID nonce=uuid(in),id=uuid(in);String name=in.readUTF();
+            long xp=in.readLong(),minutes=in.readLong(),kills=in.readLong(),deaths=in.readLong(),joined=in.readLong(),seen=in.readLong();
+            int daily=in.readInt(),cap=in.readInt();boolean privacy=in.readBoolean();
+            int nf=in.readUnsignedByte();if(nf>100)throw new IOException("Too many friends");
+            var friends=new ArrayList<NetworkProfile.Contact>();
+            for(int i=0;i<nf;i++)friends.add(new NetworkProfile.Contact(uuid(in),in.readUTF(),in.readBoolean()));
+            int np=in.readUnsignedByte();if(np>8)throw new IOException("Too many party members");
+            var party=new ArrayList<NetworkProfile.PartyMember>();
+            for(int i=0;i<np;i++)party.add(new NetworkProfile.PartyMember(uuid(in),in.readUTF(),in.readBoolean()));
+            end(in);return new Response(nonce,new NetworkProfile(id,name,xp,minutes,kills,deaths,joined,seen,daily,cap,privacy,friends,party));
+        }catch(IllegalArgumentException e){throw new IOException("Invalid profile response",e);}
+    }
+}

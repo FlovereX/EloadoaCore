@@ -1,0 +1,11 @@
+# EloadoaCore Paper v0.1.0 - restart Paper after changes.
+stats:
+  enabled: true
+  # Keep hub and any creative/admin worlds out of this list.
+  survival-worlds:
+    - world
+    - world_nether
+    - world_the_end
+integrations:
+  # Read-only display of the existing Foreman Skript's personal contribution counter.
+  foreman: true

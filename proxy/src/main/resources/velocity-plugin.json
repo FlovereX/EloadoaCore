@@ -1,0 +1,9 @@
+{
+  "id": "eloadoacore",
+  "name": "EloadoaCore",
+  "version": "0.1.0",
+  "description": "Proxy-authoritative Eloadoa network profiles, friends and parties",
+  "authors": ["Eloadoa Network"],
+  "dependencies": [],
+  "main": "dev.eloadoa.core.proxy.EloadoaCoreProxy"
+}
