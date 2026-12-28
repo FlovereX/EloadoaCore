@@ -1,0 +1,56 @@
+name: Publish EloadoaCore v0.1.0
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-v0.1.0.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: publish-v0.1.0
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_COMMIT: 0863b7b80d6be4653ad04f628e899b48c846632f
+      TAG: v0.1.0
+    steps:
+      - name: Retrieve and verify prebuilt artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/git/blobs/d42cd6c003c4bd033a6e8102196e3f98e749843e" --jq .content | base64 --decode > EloadoaCore-Velocity-0.1.0.jar
+          gh api "repos/$GH_REPO/git/blobs/f703a5054f25973fd515a360d269e66f599ba3c0" --jq .content | base64 --decode > EloadoaCore-Paper-0.1.0.jar
+          cat > SHA256SUMS <<'SUMS'
+          326460baeaed0269e170944876dfac8e06599facc6c09a51497f03cbcbf1bd1f  EloadoaCore-Velocity-0.1.0.jar
+          41099b4e18446b3835a15a2d73dc5ee22aab24568fd87a639c49ea2c021bc18a  EloadoaCore-Paper-0.1.0.jar
+          SUMS
+          sha256sum -c SHA256SUMS
+      - name: Publish GitHub release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing overwrite.'
+            exit 1
+          fi
+          cat > RELEASE_NOTES.md <<'NOTES'
+          ## EloadoaCore 0.1.0
+
+          Original network player profiles, 50 levels of cosmetic network XP, active playtime and combat stats; mutual friendships and request privacy; Velocity parties with private chat and opt-in server following; Paper dashboard with optional read-only guild and Foreman context; PlaceholderAPI and an immutable read-only API for future plugins.
+
+          ### Install two different JARs
+          - EloadoaCore-Velocity-0.1.0.jar: Velocity 4.4.1 proxy (Java 25).
+          - EloadoaCore-Paper-0.1.0.jar: Eloadoa Paper 1.21.11 backend (Java 21).
+
+          Stop and back up servers, upload each JAR to the matching plugins folder, start Velocity first then Paper, and join through Velocity. Use /profile, /friend, /party. Default allowlist is eloadoa only; Seven Crowns and existing EloadoaGuilds/Foreman data are untouched. Trust only secured modern-forwarded backends. See repository README for configuration, privacy/permission limitations, and rollback.
+
+          ### Verification
+          Compiled against both exact server APIs; 190 standalone checks passed. JAR digests verified. Live Paper/Velocity startup, actual GUI behavior, plugin hooks and cross-server travel still require testing.
+          NOTES
+          gh release create "$TAG" EloadoaCore-Velocity-0.1.0.jar EloadoaCore-Paper-0.1.0.jar SHA256SUMS --target "$RELEASE_COMMIT" --title "EloadoaCore v0.1.0" --notes-file RELEASE_NOTES.md
