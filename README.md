@@ -1,17 +1,17 @@
 # EloadoaCore
 
-Eloadoa's shared network profiles, friends, parties, and read-only integration API. Version **0.1.0** is designed for the existing Velocity 4.4.1 proxy and Paper 1.21.11 Eloadoa backend.
+Eloadoa's shared network profiles, friends, parties, and read-only integration API. Version **0.1.1** is designed for the existing Velocity 4.4.1 proxy and Paper 1.21.11 Eloadoa backend.
 
 ## Download
 
-[Latest GitHub release](https://github.com/FlovereX/EloadoaCore/releases/latest) • [Velocity JAR](dist/EloadoaCore-Velocity-0.1.0.jar) • [Paper JAR](dist/EloadoaCore-Paper-0.1.0.jar)
+[Latest GitHub release](https://github.com/FlovereX/EloadoaCore/releases/latest) • [Velocity JAR](dist/EloadoaCore-Velocity-0.1.1.jar) • [Paper JAR](dist/EloadoaCore-Paper-0.1.1.jar)
 
 Two different JARs implement one system; install each on the correct server. No external database is needed.
 
 | Server | File | Runtime |
 | --- | --- | --- |
-| Velocity proxy | EloadoaCore-Velocity-0.1.0.jar | Velocity 4.4.1, Java 25 |
-| Eloadoa SMP (same backend as hub) | EloadoaCore-Paper-0.1.0.jar | Paper 1.21.11, Java 21 |
+| Velocity proxy | EloadoaCore-Velocity-0.1.1.jar | Velocity 4.4.1, Java 25 |
+| Eloadoa SMP (same backend as hub) | EloadoaCore-Paper-0.1.1.jar | Paper 1.21.11, Java 21 |
 | Seven Crowns | Nothing for now | Not enabled |
 
 ## Architecture
@@ -24,7 +24,7 @@ This avoids multiple servers writing the same file or needing shared MySQL crede
 
 1. Back up the proxy and Eloadoa Paper servers. Stop them for installation.
 2. Put the Velocity JAR into the proxy's plugins directory. Put the Paper JAR into Eloadoa Paper's plugins directory. **Do not put both JARs on one server.** Leave existing guild and Skript files intact.
-3. Start Velocity. Look for `EloadoaCore 0.1.0 enabled`. It creates `plugins/eloadoacore/config.properties` and stores its data in `plugins/eloadoacore/profiles.properties` once the first player registers.
+3. Start Velocity. Look for `EloadoaCore 0.1.1 enabled`. It creates `plugins/eloadoacore/config.properties` and stores its data in `plugins/eloadoacore/profiles.properties` once the first player registers.
 4. Verify `enabled-servers=eloadoa` matches the exact backend key under `[servers]` in velocity.toml. The default deliberately excludes Seven Crowns.
 5. Start Paper. Look for `EloadoaCore Paper enabled. Waiting for the Velocity Core bridge.` It creates `plugins/EloadoaCore/config.yml`.
 6. Join through Velocity. Wait a few seconds, then run `/profile`, `/networkprofile`, `/friend` and `/party`. Use a second non-OP test account to verify invitations, chat and GUI interactions.
@@ -136,6 +136,10 @@ Back up the proxy's `plugins/eloadoacore/` directory while stopped. Profiles and
 
 ## Build
 
-Use JDK 25 and Maven 3.9+ at the repository root: `mvn clean package`. Both modules target Java 21 bytecode; Velocity 4.4.1 itself requires Java 25. Maven shades only Core's common module; no Paper or Velocity API classes are bundled. The build's test phase runs the standalone proxy and Paper harnesses. Artifacts: `proxy/target/EloadoaCore-Velocity-0.1.0.jar` and `paper/target/EloadoaCore-Paper-0.1.0.jar`.
+Use JDK 25 and Maven 3.9+ at the repository root: `mvn clean package`. Both modules target Java 21 bytecode; Velocity 4.4.1 itself requires Java 25. Maven shades only Core's common module; no Paper or Velocity API classes are bundled. The build's test phase runs the standalone proxy and Paper harnesses. Artifacts: `proxy/target/EloadoaCore-Velocity-0.1.1.jar` and `paper/target/EloadoaCore-Paper-0.1.1.jar`.
 
 Delivered binaries were compiled with Eclipse ECJ 3.44.0 against the exact Velocity 4.4.1 API, Paper 1.21.11 API and PlaceholderAPI 2.11.6. **190 standalone checks passed** (167 proxy/data/social/protocol, 23 Paper/cache/sampler). The published JARs are checked for correct descriptors and Java 21 class versions. Live server startup, real GUI interaction, actual cross-server transfer and integrated plugin behavior still need deployment verification. Maven packaging itself was not run in the build environment.
+
+## Bedrock / Floodgate compatibility
+
+Keep the default Floodgate username-prefix of "." and replace-spaces: true. The plugins accept the original Java name format plus dot-prefixed labels (letters, numbers, combining marks, underscores and an optional numeric suffix; maximum 33 UTF-16 units). UUIDs remain the identity; the prefix is not used for authorization. Linked accounts keep the identity supplied by Floodgate. No data schema changes. Back up all plugin data before upgrading: older releases cannot load newly saved dot-prefixed names. Test on the actual Paper/Velocity network before opening Bedrock access publicly. Bedrock skin textures may be unavailable; default heads are the fallback.

@@ -128,6 +128,35 @@ public final class ProxyTests {
         for(int day=0;day<3;day++){for(int n=0;n<100;n++)max.active(a);clock.time=clock.time.plusSeconds(86400);}
         yes(max.profile(a).xp()==Progression.MAX_XP,"XP capped at max level");
         yes(max.active(a).awarded()==0&&max.profile(a).minutes()==301,"max continues activity tracking");
+        // Default Floodgate names remain separate from their Java counterparts.
+        Path crossFile=root.resolve("cross.properties");
+        var cross=new CoreStore(crossFile,clock,100,10,25,x->{});
+        var crossSocial=new SocialService(cross,clock,60,8);
+        cross.register(a,"Alice");cross.register(b,".Alice");cross.register(c,".한글_Name");
+        yes(cross.byName("Alice").orElseThrow().id().equals(a)&&cross.byName(".alice").orElseThrow().id().equals(b),"distinct Java and Bedrock names");
+        cross.active(b);crossSocial.friendRequest(a,b);crossSocial.acceptFriend(b,a);
+        crossSocial.invite(b,a);crossSocial.acceptParty(a,b);
+        var bedrock=crossSocial.snapshot(b,u->true);
+        var javaProfile=crossSocial.snapshot(a,u->true);
+        yes(Wire.readResponse(Wire.response(new Wire.Response(nonce,bedrock))).profile().equals(bedrock),"Bedrock profile and mixed party round trip");
+        yes(Wire.readResponse(Wire.response(new Wire.Response(nonce,javaProfile))).profile().equals(javaProfile),"Java profile with Bedrock contact round trip");
+        cross.register(b,".New_Name");var crossRestart=new CoreStore(crossFile,clock,100,10,25,x->{});
+        yes(crossRestart.profile(b).name().equals(".New_Name")&&crossRestart.profile(b).xp()==10&&crossRestart.profile(b).friends().contains(a),"Bedrock rename and XP/friends persist");
+        yes(crossRestart.profile(c).name().equals(".한글_Name")&&crossRestart.profile(a).name().equals("Alice"),"Unicode and Java names persist unchanged");
+        for(String unsupported:List.of(".","..Name","Name With Space",".Name Space",".Bad\nName",".Bad§Name",".Bad&Name","A".repeat(17),"."+"A".repeat(33))) {
+            invalid(()->NetworkProfile.requireName(unsupported),"invalid name "+unsupported);
+            deny(()->crossRestart.register(b,unsupported),"invalid rename refused");
+        }
+        yes(crossRestart.profile(b).name().equals(".New_Name"),"invalid renames do not corrupt stored profile");
+        yes(NetworkProfile.validName(".Name#1234")&&NetworkProfile.validName("Java_Player"),"supported tag suffix and Java name");
+        String longName="."+"한".repeat(32);
+        List<NetworkProfile.Contact> contacts=new ArrayList<>();
+        for(int i=0;i<100;i++)contacts.add(new NetworkProfile.Contact(UUID.randomUUID(),longName,true));
+        List<NetworkProfile.PartyMember> members=new ArrayList<>();
+        members.add(new NetworkProfile.PartyMember(a,longName,true));
+        for(int i=0;i<7;i++)members.add(new NetworkProfile.PartyMember(UUID.randomUUID(),longName,false));
+        var full=new NetworkProfile(a,longName,0,0,0,0,0,0,0,10,true,contacts,members);
+        yes(Wire.readResponse(Wire.response(new Wire.Response(nonce,full))).profile().equals(full),"maximum bounded Floodgate roster fits wire");
         System.out.println("PASS: "+checks+" proxy, storage, social, protocol and progression checks.");
     }
 }

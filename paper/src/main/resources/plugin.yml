@@ -1,5 +1,5 @@
 name: EloadoaCore
-version: 0.1.0
+version: 0.1.1
 main: dev.eloadoa.core.paper.EloadoaCorePaper
 api-version: '1.21.11'
 description: Eloadoa network profile dashboard and gameplay telemetry.

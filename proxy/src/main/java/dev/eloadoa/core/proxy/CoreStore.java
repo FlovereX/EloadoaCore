@@ -55,7 +55,7 @@ final class CoreStore {
         return found.size()==1?Optional.of(found.getFirst()):Optional.empty();
     }
     synchronized Profile register(UUID id,String name){
-        NetworkProfile.requireName(name);Profile prior=profiles.get(id);
+        require(NetworkProfile.validName(name),"Unsupported player name. Contact staff.");Profile prior=profiles.get(id);
         if(prior!=null&&prior.name().equals(name))return prior;
         require(prior!=null||profiles.size()<MAX_PROFILES,"Network profile limit reached. Contact staff.");
         long now=clock.millis();Profile updated=prior==null?new Profile(id,name,0,0,0,0,now,now,date(),0,true,Set.of()):prior.identity(name,now);

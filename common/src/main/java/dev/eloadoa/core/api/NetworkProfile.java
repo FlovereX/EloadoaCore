@@ -23,8 +23,15 @@ public record NetworkProfile(UUID id,String name,long xp,long activeMinutes,long
         for(PartyMember m:party)if(!seen.add(m.id()))throw new IllegalArgumentException("Duplicate party member");
         if(!party.isEmpty()&&(!seen.contains(id)||party.stream().filter(PartyMember::leader).count()!=1))throw new IllegalArgumentException("Invalid party");
     }
+    private static final java.util.regex.Pattern PLAYER_NAME = java.util.regex.Pattern.compile(
+        "[A-Za-z0-9_]{1,16}|\\.[\\p{L}\\p{M}\\p{N}_]+(?:#[0-9]{1,14})?");
+    /** Names are display/lookup labels, not credentials. The default Floodgate dot prefix
+     * separates Bedrock gamertags from Java names; bounded length keeps snapshots small. */
+    public static boolean validName(String name){
+        return name!=null&&name.length()<=33&&PLAYER_NAME.matcher(name).matches();
+    }
     public static String requireName(String name){
-        if(name==null||!name.matches("[A-Za-z0-9_]{1,16}"))throw new IllegalArgumentException("Invalid Minecraft profile name");
+        if(!validName(name))throw new IllegalArgumentException("Invalid Minecraft profile name");
         return name;
     }
     public int level(){return Progression.level(xp);}

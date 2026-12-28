@@ -50,7 +50,7 @@ public final class EloadoaCoreProxy {
         register("pchat",List.of("partychat"));register("networkprofile",List.of("nprofile"));
         ready=true;
         proxy.getScheduler().buildTask(this,gate::prune).repeat(1,TimeUnit.MINUTES).schedule();
-        log.info("EloadoaCore 0.1.0 enabled: {} profiles; enabled backends {}",store.size(),config.servers());
+        log.info("EloadoaCore 0.1.1 enabled: {} profiles; enabled backends {}",store.size(),config.servers());
     }
     private void register(String name,List<String> aliases){
         var manager=proxy.getCommandManager();
