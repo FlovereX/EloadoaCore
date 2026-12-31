@@ -12,6 +12,18 @@ final class DailyRestart {
         if(warningSeconds<30||warningSeconds>3600)throw new IllegalArgumentException("Daily restart warning must be 30 to 3600 seconds");
         this.zone=zone;this.time=time;this.warningSeconds=warningSeconds;
     }
+    /** YAML reads an unquoted 18:00 as 18*60 and 18:30:15 as seconds, so both forms are accepted. */
+    static LocalTime time(Object value){
+        if(value instanceof Integer n){
+            // One hour or more: smaller numbers cannot come from an unquoted time and are probably mistakes.
+            if(n>=60&&n<1440)return LocalTime.ofSecondOfDay(n*60L);
+            if(n>=3600&&n<86400)return LocalTime.ofSecondOfDay(n);
+            throw new IllegalArgumentException("Not a time of day: "+n);
+        }
+        String text=String.valueOf(value);
+        return LocalTime.parse(text.matches("[0-9]:.*")?"0"+text:text);
+    }
+    String time(){return time+" "+zone;}
     private ZonedDateTime after(Instant now){
         LocalDate day=now.atZone(zone).toLocalDate();
         ZonedDateTime candidate=day.atTime(time).atZone(zone);
