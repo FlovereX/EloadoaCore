@@ -34,6 +34,7 @@ public final class EloadoaCoreProxy {
     private final Path folder;
     private final Object lock=new Object();
     private final MessageGate gate=new MessageGate(()->System.nanoTime()/1_000_000L);
+    private final MuteChecks mutes=new MuteChecks(()->System.nanoTime()/1_000_000L);
     private final Map<UUID,Long> mutations=new HashMap<>(),chatTimes=new HashMap<>();
     private CoreConfig config;
     private CoreStore store;
@@ -95,7 +96,8 @@ public final class EloadoaCoreProxy {
         if(waiting!=null)waiting.disconnected(event.getPlayer());
         synchronized(lock){
             if(!ready)return;
-            UUID id=id(event.getPlayer());social.disconnected(id);mutations.remove(id);chatTimes.remove(id);
+            UUID id=id(event.getPlayer());
+            mutes.drop(id);social.disconnected(id);mutations.remove(id);chatTimes.remove(id);
             try{store.seen(id);}catch(CoreStore.Denied e){log.warn("Could not save last seen for {}",id);}
         }
     }
@@ -117,6 +119,7 @@ public final class EloadoaCoreProxy {
         synchronized(lock){
             if(!canUse(p)||p.getCurrentServer().filter(connection::equals).isEmpty())return;
             try{
+                if(Wire.isMuteReply(event.getData())){muteAnswer(p,connection,Wire.readMuteReply(event.getData()));return;}
                 Wire.Request request=Wire.readRequest(event.getData());
                 if(!gate.allow(id(p),request))return;
                 if(request.kind()!=Wire.Kind.PROFILE&&p.getPermissionValue("eloadoa.core.earn") == Tristate.FALSE)return;
@@ -255,8 +258,27 @@ public final class EloadoaCoreProxy {
         require(p.getPermissionValue("eloadoa.core.party.chat")!=Tristate.FALSE,"Party chat is disabled for you.");
         String text=input.strip();require(!text.isEmpty()&&text.length()<=250&&text.codePoints().noneMatch(Character::isISOControl),"Usage: /pchat <1-250 characters>");
         var group=group(id(p));throttle(p,chatTimes,1000);
+        // EssentialsX mutes exist only on the player's Paper server, so hold the message until it answers.
+        ServerConnection connection=p.getCurrentServer().orElseThrow(()->new CoreStore.Denied(MUTE_UNKNOWN));
+        MuteChecks.Pending check=mutes.open(id(p),connection,group.id(),text);
+        if(!connection.sendPluginMessage(CHANNEL,Wire.muteQuery(new Wire.MuteQuery(check.nonce(),check.player())))){
+            mutes.cancel(check);throw new CoreStore.Denied(MUTE_UNKNOWN);
+        }
+        proxy.getScheduler().buildTask(this,()->{
+            synchronized(lock){if(mutes.cancel(check)&&ready)send(p,MUTE_UNKNOWN,NamedTextColor.RED);}
+        }).delay(MuteChecks.TIMEOUT_MS,TimeUnit.MILLISECONDS).schedule();
+    }
+    private static final String MUTE_UNKNOWN="Your mute status could not be checked, so the message was not sent. Try again or contact staff.";
+    /** Called with the plugin lock held, for the player's current and enabled backend connection only. */
+    private void muteAnswer(Player p,ServerConnection connection,Wire.MuteReply reply){
+        MuteChecks.Pending check=mutes.accept(id(p),connection,reply).orElse(null);
+        if(check==null)return;
+        require(reply.state()!=Wire.MuteState.MUTED,"You are muted and cannot use party chat.");
+        require(reply.state()==Wire.MuteState.CLEAR,MUTE_UNKNOWN);
+        require(p.getPermissionValue("eloadoa.core.party.chat")!=Tristate.FALSE,"Party chat is disabled for you.");
+        var group=group(id(p));require(group.id().equals(check.party()),"You changed party, so the message was not sent.");
         Component line=Component.text("PARTY",NamedTextColor.LIGHT_PURPLE).append(Component.text(" » ",NamedTextColor.DARK_GRAY))
-            .append(Component.text(p.getUsername()+": ",NamedTextColor.GOLD)).append(Component.text(text,NamedTextColor.WHITE));
+            .append(Component.text(p.getUsername()+": ",NamedTextColor.GOLD)).append(Component.text(check.text(),NamedTextColor.WHITE));
         for(UUID u:group.members())proxy.getPlayer(u).filter(this::canUse).ifPresent(q->q.sendMessage(line));
     }
     private void profile(Player p,String[] a){
