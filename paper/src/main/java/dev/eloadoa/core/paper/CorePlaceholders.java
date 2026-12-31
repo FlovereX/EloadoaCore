@@ -9,13 +9,14 @@ import java.util.Locale;
 /** Kept in separate class so Paper can load Core without PlaceholderAPI. */
 final class CorePlaceholders extends PlaceholderExpansion {
     private final EloadoaCoreApi api;
-    private CorePlaceholders(EloadoaCoreApi api){this.api=api;}
-    static Runnable install(EloadoaCoreApi api){
-        CorePlaceholders e=new CorePlaceholders(api);return e.register()?()->e.unregister():null;
+    private final String version;
+    CorePlaceholders(EloadoaCoreApi api,String version){this.api=api;this.version=version;}
+    static Runnable install(EloadoaCoreApi api,String version){
+        CorePlaceholders e=new CorePlaceholders(api,version);return e.register()?()->e.unregister():null;
     }
     @Override public String getIdentifier(){return "eloadoacore";}
     @Override public String getAuthor(){return "Eloadoa Network";}
-    @Override public String getVersion(){return "0.1.2";}
+    @Override public String getVersion(){return version;}
     @Override public boolean persist(){return true;}
     @Override public String onRequest(OfflinePlayer player,String params){return value(player==null?null:api.cachedProfile(player.getUniqueId()).orElse(null),params);}
     static String value(NetworkProfile p,String key){

@@ -6,6 +6,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.*;
 import org.bukkit.*;
 import org.bukkit.command.*;
+import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.*;
 import org.bukkit.event.block.*;
@@ -41,17 +42,49 @@ public final class EloadoaCorePaper extends JavaPlugin implements Listener,Plugi
     private SleepManager sleep;
     /** Read-only main-thread snapshot for the optional signed Discord bridge. */
     public String maintenanceStatus(){return maintenance==null?"null":maintenance.snapshot();}
+    private FileConfiguration settings;
+    /** Bukkit would load an unreadable config.yml as empty; settings come from the checked copy instead. */
+    @Override public FileConfiguration getConfig(){return settings!=null?settings:super.getConfig();}
     @Override public void onEnable(){
-        saveDefaultConfig();getConfig().options().copyDefaults(true);saveConfig();
-        survivalWorlds=Set.copyOf(getConfig().getStringList("stats.survival-worlds"));
-        statsEnabled=getConfig().getBoolean("stats.enabled",true);
+        SafeConfig.Loaded checked=SafeConfig.load(this);settings=checked.settings();
+        // First, so no later failure can leave a locked server open.
+        maintenance=new Maintenance(this,checked.problem());
+        // Mute questions from the proxy are answered in every mode.
         getServer().getMessenger().registerOutgoingPluginChannel(this,Wire.CHANNEL);
         getServer().getMessenger().registerIncomingPluginChannel(this,Wire.CHANNEL,this);
+        for(String name:List.of("profile","market","sleepstatus"))Objects.requireNonNull(getCommand(name)).setExecutor((sender,command,label,args)->{
+            sender.sendMessage("This Eloadoa feature is unavailable. Contact staff.");return true;
+        });
+        if(!checked.valid()){
+            getLogger().severe("config.yml has a mistake and was left unchanged: "+checked.problem()
+                +". EloadoaCore is in safe mode: joins are closed to everyone without maintenance bypass, and profiles, market, sleep and restarts are off."
+                +" Fix the file, restart, then run /maintenance off.");
+            return;
+        }
+        optional("Profiles",this::startProfiles);
+        optional("Market",()->market=new MarketMenu(this,Set.copyOf(getConfig().getStringList("market.survival-worlds")),
+                this::foremanPhase,getConfig().getBoolean("market.enabled",true)));
+        // Sleep is opt-in and Paper-only; never enables on unlisted worlds.
+        optional("Sleep",()->{
+            if(getConfig().getBoolean("sleep.enabled",false))sleep=new SleepManager(this);
+            else Objects.requireNonNull(getCommand("sleepstatus")).setExecutor((sender,command,label,args)->{
+                sender.sendMessage("Eloadoa Sleep is disabled.");return true;
+            });
+        });
+        getLogger().info("EloadoaCore Paper enabled. Waiting for the Velocity Core bridge.");
+    }
+    /** An exception escaping onEnable makes Paper disable Core, and with it the maintenance lock. */
+    private void optional(String feature,Runnable start){
+        try{start.run();}
+        catch(RuntimeException|LinkageError e){getLogger().log(Level.SEVERE,feature+" could not start and is unavailable. Maintenance controls keep working.",e);}
+    }
+    private void startProfiles(){
+        survivalWorlds=Set.copyOf(getConfig().getStringList("stats.survival-worlds"));
+        statsEnabled=getConfig().getBoolean("stats.enabled",true);
         getServer().getPluginManager().registerEvents(this,this);
-        Objects.requireNonNull(getCommand("profile")).setExecutor(this);
         getServer().getServicesManager().register(EloadoaCoreApi.class,cache,this,ServicePriority.Normal);
         if(getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")){
-            try{unregisterPlaceholders=CorePlaceholders.install(cache);if(unregisterPlaceholders!=null)getLogger().info("Core PlaceholderAPI expansion registered.");}
+            try{unregisterPlaceholders=CorePlaceholders.install(cache,getPluginMeta().getVersion());if(unregisterPlaceholders!=null)getLogger().info("Core PlaceholderAPI expansion registered.");}
             catch(RuntimeException|LinkageError e){getLogger().log(Level.WARNING,"Core placeholders unavailable",e);}
             guildHook=getServer().getPluginManager().isPluginEnabled("EloadoaGuilds");
         }
@@ -59,18 +92,10 @@ public final class EloadoaCorePaper extends JavaPlugin implements Listener,Plugi
             try{foreman=new ForemanContext(Objects.requireNonNull(getServer().getPluginManager().getPlugin("Skript")));}
             catch(RuntimeException|ReflectiveOperationException|LinkageError e){getLogger().log(Level.WARNING,"Optional Foreman display unavailable",e);}
         }
-        market=new MarketMenu(this,Set.copyOf(getConfig().getStringList("market.survival-worlds")),
-                this::foremanPhase,getConfig().getBoolean("market.enabled",true));
-        maintenance=new Maintenance(this);
-        // Sleep is opt-in and Paper-only; never enables on unlisted worlds.
-        Objects.requireNonNull(getCommand("sleepstatus")).setExecutor((sender,command,label,args)->{
-            sender.sendMessage("Eloadoa Sleep is disabled.");return true;
-        });
-        if(getConfig().getBoolean("sleep.enabled",false))sleep=new SleepManager(this);
         getServer().getScheduler().runTaskTimer(this,this::sample,1200L,1200L);
         // Keep cached profile/online friend status fresh for placeholders; no disk writes for reads.
         getServer().getScheduler().runTaskTimer(this,()->Bukkit.getOnlinePlayers().forEach(this::request),60L,900L);
-        getLogger().info("EloadoaCore Paper enabled. Waiting for the Velocity Core bridge.");
+        Objects.requireNonNull(getCommand("profile")).setExecutor(this);
     }
     @Override public void onDisable(){
         if(sleep!=null){sleep.close();sleep=null;}
@@ -136,13 +161,22 @@ public final class EloadoaCorePaper extends JavaPlugin implements Listener,Plugi
         if(!Wire.CHANNEL.equals(channel)||data.length>Wire.MAX_BYTES)return;
         byte[] copy=data.clone();
         Runnable process=()->{
+            if(Wire.isMuteQuery(copy)){answerMute(player,copy);return;}
             if(!player.isOnline()||!enabled(player))return;
             try{
                 if(!cache.accept(player.getUniqueId(),Wire.readResponse(copy)))return;
                 if(player.getOpenInventory().getTopInventory().getHolder() instanceof Menu m&&m.viewer.equals(player.getUniqueId())&&m.kind==Screen.PROFILE)openProfile(player,false);
             }catch(IOException ignored){/* malformed/incompatible packet; no state change */}
         };
-        if(Bukkit.isPrimaryThread())process.run();else Bukkit.getScheduler().runTask(this,process);
+        if(Bukkit.isPrimaryThread())process.run();else if(isEnabled())Bukkit.getScheduler().runTask(this,process);
+    }
+    /** Server thread. Answers only about the player whose own connection carried the question. */
+    private void answerMute(Player player,byte[] data){
+        try{
+            Wire.MuteQuery query=Wire.readMuteQuery(data);
+            if(player.isOnline()&&query.player().equals(player.getUniqueId()))
+                player.sendPluginMessage(this,Wire.CHANNEL,Wire.muteReply(new Wire.MuteReply(query.nonce(),query.player(),MuteCheck.of(query.player()))));
+        }catch(IOException ignored){/* malformed packet; the proxy refuses the message when no answer arrives */}
     }
     @Override public boolean onCommand(CommandSender sender,Command command,String label,String[] args){
         if(!(sender instanceof Player p)){sender.sendMessage("This command is player-only.");return true;}

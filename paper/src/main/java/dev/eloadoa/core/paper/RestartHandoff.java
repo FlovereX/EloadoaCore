@@ -26,12 +26,7 @@ final class RestartHandoff {
     }
     static void write(Path path,Intent intent)throws IOException{
         if(!validIntentToken(intent.token())||intent.issuedAt()<=0)throw new IOException("Invalid restart intent");
-        Files.createDirectories(path.getParent());
-        Path tmp=Files.createTempFile(path.getParent(),"restart-",".tmp");
-        try{
-            Files.writeString(tmp,intent.encode(),StandardOpenOption.TRUNCATE_EXISTING);
-            Files.move(tmp,path,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
-        }finally{Files.deleteIfExists(tmp);}
+        AtomicFile.write(path,intent.encode(),false);
     }
     /** Delete before reopening. A failed, expired or malformed marker never opens admission. */
     static Optional<Intent> consume(Path path,String expected,long now)throws IOException{
@@ -40,6 +35,7 @@ final class RestartHandoff {
         if(Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)&&Files.size(path)<=128)
             intent=parse(Files.readString(path),expected,now);
         Files.delete(path);
+        AtomicFile.syncFolder(path.toAbsolutePath().getParent());
         return intent;
     }
 }

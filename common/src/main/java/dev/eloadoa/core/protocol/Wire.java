@@ -8,13 +8,21 @@ import java.util.*;
 public final class Wire {
     public static final String CHANNEL="eloadoa:core";
     public static final int MAX_BYTES=16384;
-    private static final int VERSION=1, RESPONSE=20;
+    private static final int VERSION=1, RESPONSE=20, MUTE_QUERY=21, MUTE_REPLY=22;
     public enum Kind { PROFILE, ACTIVE, KILL, DEATH }
     public record Request(Kind kind,UUID nonce) {
         public Request {Objects.requireNonNull(kind);Objects.requireNonNull(nonce);}
     }
     public record Response(UUID nonce,NetworkProfile profile) {
         public Response {Objects.requireNonNull(nonce);Objects.requireNonNull(profile);}
+    }
+    /** Party chat runs on the proxy; only the player's Paper server knows EssentialsX mutes. */
+    public enum MuteState { CLEAR, MUTED, UNAVAILABLE }
+    public record MuteQuery(UUID nonce,UUID player) {
+        public MuteQuery {Objects.requireNonNull(nonce);Objects.requireNonNull(player);}
+    }
+    public record MuteReply(UUID nonce,UUID player,MuteState state) {
+        public MuteReply {Objects.requireNonNull(nonce);Objects.requireNonNull(player);Objects.requireNonNull(state);}
     }
     private Wire(){}
     @FunctionalInterface private interface Writer {void write(DataOutputStream out)throws IOException;}
@@ -64,5 +72,26 @@ public final class Wire {
             for(int i=0;i<np;i++)party.add(new NetworkProfile.PartyMember(uuid(in),in.readUTF(),in.readBoolean()));
             end(in);return new Response(nonce,new NetworkProfile(id,name,xp,minutes,kills,deaths,joined,seen,daily,cap,privacy,friends,party));
         }catch(IllegalArgumentException e){throw new IOException("Invalid profile response",e);}
+    }
+    private static boolean operation(byte[] bytes,int op){return bytes!=null&&bytes.length>=2&&bytes[0]==VERSION&&(bytes[1]&0xff)==op;}
+    public static boolean isMuteQuery(byte[] bytes){return operation(bytes,MUTE_QUERY);}
+    public static boolean isMuteReply(byte[] bytes){return operation(bytes,MUTE_REPLY);}
+    public static byte[] muteQuery(MuteQuery q){return encode(out->{out.writeByte(VERSION);out.writeByte(MUTE_QUERY);uuid(out,q.nonce());uuid(out,q.player());});}
+    public static MuteQuery readMuteQuery(byte[] bytes)throws IOException{
+        try(DataInputStream in=input(bytes)){
+            if(in.readUnsignedByte()!=MUTE_QUERY)throw new IOException("Not a mute query");
+            MuteQuery q=new MuteQuery(uuid(in),uuid(in));end(in);return q;
+        }
+    }
+    public static byte[] muteReply(MuteReply r){return encode(out->{
+        out.writeByte(VERSION);out.writeByte(MUTE_REPLY);uuid(out,r.nonce());uuid(out,r.player());out.writeByte(r.state().ordinal());
+    });}
+    public static MuteReply readMuteReply(byte[] bytes)throws IOException{
+        try(DataInputStream in=input(bytes)){
+            if(in.readUnsignedByte()!=MUTE_REPLY)throw new IOException("Not a mute reply");
+            UUID nonce=uuid(in),player=uuid(in);int state=in.readUnsignedByte();
+            if(state>=MuteState.values().length)throw new IOException("Unknown mute state");
+            end(in);return new MuteReply(nonce,player,MuteState.values()[state]);
+        }
     }
 }
