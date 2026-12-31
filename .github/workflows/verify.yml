@@ -17,6 +17,8 @@ jobs:
           cache: maven
       - name: Compile and run standalone tests
         run: mvn -B clean verify
+      - name: Test restart supervisor
+        run: timeout 30s bash integrations/test-restart-wrapper.sh
       - name: Verify published artifact hashes
         working-directory: dist
         run: sha256sum -c SHA256SUMS

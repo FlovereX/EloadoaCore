@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7
+- Staff-only /smprestart countdown with panel-assisted restart handoff by default; separate from ordinary shutdown. Restore previous admission state only after a fresh single-use intentional shutdown handoff and Paper startup.
+- Optional Linux/Nexus wrapper with per-launch token, zero-exit check, console argument forwarding, signal handling and no crash retry. Daily local-time scheduling is opt-in and wrapper-only.
+- Reuse maintenance waiting, Discord status, existing whitelist and sleep lifecycle. No protocol or bot changes; Velocity 0.1.5+ remains compatible.
+
 ## 0.1.6
 - Opt-in Paper-only Eloadoa Sleep: configured survival Overworlds, strict-majority real bed votes, EssentialsX AFK exclusion, countdown and action-bar status.
 - Recheck the deep-sleep quorum before native night skip; respect the daylight cycle and restore the configured vanilla fallback rule when idle or disabled.

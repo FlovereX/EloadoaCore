@@ -43,6 +43,7 @@ public final class PaperTests {
         cache.request(a);cache.clear();yes(cache.cachedProfile(a).isEmpty()&&cache.request(a).isPresent(),"shutdown clears cache");
         market();
         maintenance();
+        restart();
         // Sleep votes exclude AFK/spectators before counting, round up, and require actual deep sleep.
         var solo=new SleepVote.Tally(1,1,1,0,1);
         yes(solo.required(51)==1&&solo.deepQuorum(51),"solo sleep");
@@ -68,7 +69,7 @@ public final class PaperTests {
         vote.reset();
         yes(!vote.ready(empty,51,0,220),"zero countdown still requires real sleepers");
         yes(vote.ready(solo,51,0,225),"zero countdown with real deep sleep");
-        System.out.println("PASS: "+checks+" Paper sampler, profile cache, market and maintenance checks.");
+        System.out.println("PASS: "+checks+" Paper sampler, profile cache, market, sleep, restart and maintenance checks.");
     }
     private static void maintenance(){
         yes(ShutdownPlan.parse("30s").orElseThrow()==30,"minimum shutdown duration");
@@ -101,6 +102,53 @@ public final class PaperTests {
                 yes(MaintenanceLock.read(file),"explicit repair works");
             }finally{java.nio.file.Files.deleteIfExists(file);java.nio.file.Files.deleteIfExists(dir);}
         }catch(java.io.IOException e){throw new AssertionError(e);}
+    }
+    private static void restart(){
+        var plan=new ShutdownPlan(30,100,10000,false,true);
+        yes(plan.restart&&plan.action().equals("restart")&&!plan.previouslyLocked,"restart distinct from shutdown");
+        yes(!new ShutdownPlan(30,0,0,true).restart,"shutdown does not restart");
+        long now=2000000;
+        String token="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        var open=new RestartHandoff.Intent(token,false,now);
+        yes(RestartHandoff.parse(open.encode(),token,now).orElseThrow().equals(open),"bound wrapper marker");
+        yes(RestartHandoff.parse(open.encode(),"bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee",now).isEmpty(),"another launch cannot resume");
+        yes(RestartHandoff.parse(open.encode(),null,now).isEmpty(),"manual start cannot consume wrapper resume");
+        yes(RestartHandoff.parse(open.encode(),token,now+RestartHandoff.MAX_AGE_MS+1).isEmpty(),"expired handoff rejected");
+        yes(RestartHandoff.parse(open.encode(),token,now-1).isEmpty(),"future handoff rejected");
+        var panel=new RestartHandoff.Intent(RestartHandoff.PANEL,true,now);
+        yes(RestartHandoff.parse(panel.encode(),"panel",now).orElseThrow().previouslyLocked(),"prior lock persists after panel restart");
+        for(String bad:List.of("panel invalid 2000000","panel open -2000000","panel open 2000000 extra","panel open 99999999999999999","panel open 0","panel open 2000000\nextra"))
+            yes(RestartHandoff.parse(bad,"panel",now).isEmpty(),"invalid restart marker");
+        try {
+            var dir=java.nio.file.Files.createTempDirectory("eloadoa-restart-test");
+            var path=dir.resolve(RestartHandoff.PANEL_FILE);
+            try{
+                yes(RestartHandoff.consume(path,"panel",now).isEmpty(),"no request no reopen");
+                RestartHandoff.write(path,panel);
+                yes(RestartHandoff.consume(path,"panel",now).orElseThrow().equals(panel),"consume panel intent");
+                yes(!java.nio.file.Files.exists(path)&&RestartHandoff.consume(path,"panel",now).isEmpty(),"one use only");
+                RestartHandoff.write(path,open);
+                yes(RestartHandoff.consume(path,"panel",now).isEmpty()&&!java.nio.file.Files.exists(path),"unmatched consumed without approval");
+                java.nio.file.Files.writeString(path,"b".repeat(200));
+                yes(RestartHandoff.consume(path,"panel",now).isEmpty()&&!java.nio.file.Files.exists(path),"oversized marker rejected");
+            }finally{java.nio.file.Files.deleteIfExists(path);java.nio.file.Files.deleteIfExists(dir);}
+        }catch(java.io.IOException e){throw new AssertionError(e);}
+        var zone=java.time.ZoneId.of("America/New_York");
+        var start=java.time.ZonedDateTime.of(2027,1,1,5,0,0,0,zone);
+        var daily=new DailyRestart(zone,java.time.LocalTime.of(6,0),300);
+        daily.start(start.toInstant());
+        yes(daily.next().contains("2027-01-01T06:00"),"next local restart");
+        yes(!daily.due(start.plusMinutes(54).toInstant()),"before warning");
+        yes(daily.due(start.plusMinutes(55).toInstant()),"warning window triggers");
+        yes(!daily.due(start.plusMinutes(55).plusSeconds(1).toInstant()),"same daily occurrence never replays");
+        yes(daily.next().contains("2027-01-02T06:00"),"next day after trigger");
+        daily.start(start.plusMinutes(56).toInstant());
+        yes(daily.next().contains("2027-01-02T06:00"),"startup inside warning skips occurrence");
+        daily.start(start.toInstant());
+        yes(!daily.due(start.plusMinutes(56).toInstant()),"missed window not caught up");
+        var dst=java.time.ZonedDateTime.of(2027,3,13,7,0,0,0,zone);
+        daily.start(dst.toInstant());
+        yes(daily.next().contains("2027-03-14T06:00-04:00"),"daily schedule follows Eastern daylight saving");
     }
     private static void market(){
         var clock=new AtomicLong(0);

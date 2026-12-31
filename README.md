@@ -11,8 +11,54 @@ Two different JARs implement one system; install each on the correct server. No 
 | Server | File | Runtime |
 | --- | --- | --- |
 | Velocity proxy | EloadoaCore-Velocity-0.1.5.jar | Velocity 4.4.1, Java 25 |
-| Eloadoa SMP (same backend as hub) | EloadoaCore-Paper-0.1.6.jar | Paper 1.21.11, Java 21 |
+| Eloadoa SMP (same backend as hub) | EloadoaCore-Paper-0.1.7.jar | Paper 1.21.11, Java 21 |
 | Seven Crowns | Nothing for now | Not enabled |
+
+## Graceful restart (Paper 0.1.7)
+
+For configuration or plugin updates, install the new Paper JAR on Eloadoa SMP only. Keep the current Velocity, bot and bridge. The default is **panel-assisted**, so it works even if your Nexus server does not expose a startup command.
+
+```yaml
+restart:
+  enabled: true
+  mode: panel
+  automatic: false
+  timezone: America/New_York
+  time: '06:00'
+  countdown-seconds: 300
+```
+
+| Command | Function |
+| --- | --- |
+| `/smprestart 30s` | Request a restart with a 30-second countdown (30s to 24h) |
+| `/smprestart 5m` | Request a restart with five minutes of warning |
+| `/smprestart cancel` | Cancel this restart, preserving the previous lock |
+| `/smprestart status` | Show current countdown, admissions and restart mode |
+| `/smprestart next` | Show next daily restart if configured |
+
+Only trusted staff with `eloadoa.core.maintenance.admin` can schedule a restart. A restart preserves the original maintenance lock: if normal admissions were open, a verified handoff restores them after Paper's startup event; if they were previously locked, staff must manually reopen. It does not alter whitelist or other plugins' authentication.
+
+### Nexus panel-assisted mode (default)
+
+1. Back up and finish/pause Chunky or other active jobs. Use `/smprestart 30s` (or a longer duration with players online). The same announcements, boss bar, final countdown, explicit saves and maintenance kick are used.
+2. Wait for Paper to shut down completely. If Nexus did not already start the server, make any safe offline configuration/JAR edits and click **Start**, not Restart while a countdown is pending. Do not press Stop during the countdown.
+3. On startup a single-use restart handoff from Core's normal shutdown hook is consumed. If it is fresh (within 15 minutes), valid, and prior admissions were open, Core restores open admission at Paper's startup event. Waiting approved players return through the existing Velocity checks; the existing Discord maintenance notice closes on the next fresh open snapshot. Its wording still says shutdown/maintenance; no bot or bridge changes are needed.
+
+Panel mode cannot start the process itself. It does not prove the host observed exit code zero; wait for a normal stop. If the server is crashed, forcibly killed, stopped before the countdown finishes, or the handoff is missing, stale or invalid, do not assume admission is ready. Check logs and `/maintenance status`, then run `/maintenance off` when ready. Do not edit handoff or lock files manually. A normal `/shutdown` never creates a restart handoff and keeps the maintenance lock.
+
+### Optional automatic wrapper (only with access to the Nexus startup/egg command)
+
+Upload [eloadoa-restart.sh](integrations/eloadoa-restart.sh) into the SMP server's working directory. Use Bash on Linux with `flock`, preserving the actual existing Java executable and arguments. For example, if the current command is `java -Xms1G -Xmx6G -jar paper.jar nogui`, the new startup command is:
+
+```bash
+bash eloadoa-restart.sh java -Xms1G -Xmx6G -jar paper.jar nogui
+```
+
+The example is not your server's exact startup command; do not change existing memory flags, paths or panel placeholders. Configure `restart.mode: wrapper`, then start using that wrapper. If the wrapper token is unavailable, the restart command refuses to schedule. The script invokes the same fixed server command each time, forwards console input, holds a single-process lock, and relaunches only after a matching per-launch request and zero exit code. It consumes/moves the request before relaunching. It does not auto-retry a crash, normal stop, stale request or panel termination signal. Nexus may still have independent supervisor behavior; verify its panel/console handling with an empty server before enabling automatic restarts.
+
+Optionally enable `restart.automatic: true` in wrapper mode. Daily restarts use the configured IANA timezone and local target time, with a 30 to 3600 second warning (default 300). A missed warning window, boot inside the window, or active maintenance/countdown skips that day's occurrence; it does not catch up. Daily scheduling is off by default and refuses to run in panel mode.
+
+Verification: test cancel, a prior maintenance lock, panel Start after successful scheduled stop, stale/missing marker and a normal `/shutdown`. For wrapper mode, test clean restart, plain stop, failed process exit, and panel Stop separately. Test approved players and unlisted players, Discord and waiting on the actual Nexus server. Run `bash integrations/test-restart-wrapper.sh` locally to exercise the wrapper with fake child processes.
 
 ## Eloadoa Sleep (Paper 0.1.6)
 Update **only the SMP Paper JAR** for this feature. Velocity 0.1.5 and the existing EloadoaBridge/Discord bot remain compatible. In `plugins/EloadoaCore/config.yml` add or edit:

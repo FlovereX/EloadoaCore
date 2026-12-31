@@ -1,4 +1,4 @@
-# EloadoaCore Paper v0.1.6 - restart Paper after changes.
+# EloadoaCore Paper v0.1.7 - restart Paper after changes.
 stats:
   enabled: true
   # Keep hub and any creative/admin worlds out of this list.
@@ -30,3 +30,13 @@ sleep:
   exclude-afk: true
   countdown-seconds: 5
   action-bar: true
+
+restart:
+  enabled: true
+  # panel: click Start in Nexus when offline; wrapper: use integrations/eloadoa-restart.sh.
+  mode: panel
+  # Automatic daily restarts only run in wrapper mode.
+  automatic: false
+  timezone: America/New_York
+  time: '06:00'
+  countdown-seconds: 300

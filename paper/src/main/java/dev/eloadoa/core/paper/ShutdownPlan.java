@@ -8,14 +8,18 @@ final class ShutdownPlan {
     private static final int[] WARNINGS={300,180,60,30,10,5,4,3,2,1};
     final int duration;
     final long deadlineMs;
-    final boolean previouslyLocked;
+    final boolean previouslyLocked,restart;
     private final long startMs;
     private int previous;
     ShutdownPlan(int seconds,long monotonicMs,long wallMs,boolean previouslyLocked){
+        this(seconds,monotonicMs,wallMs,previouslyLocked,false);
+    }
+    ShutdownPlan(int seconds,long monotonicMs,long wallMs,boolean previouslyLocked,boolean restart){
         if(seconds<30||seconds>86400)throw new IllegalArgumentException("Duration must be 30 seconds to 24 hours");
         duration=seconds;startMs=monotonicMs;deadlineMs=wallMs+seconds*1000L;
-        this.previouslyLocked=previouslyLocked;previous=seconds;
+        this.previouslyLocked=previouslyLocked;this.restart=restart;previous=seconds;
     }
+    String action(){return restart?"restart":"shutdown";}
     static OptionalInt parse(String input){
         if(input==null||!input.matches("[0-9]{1,5}[smh]"))return OptionalInt.empty();
         long amount=Long.parseLong(input.substring(0,input.length()-1));

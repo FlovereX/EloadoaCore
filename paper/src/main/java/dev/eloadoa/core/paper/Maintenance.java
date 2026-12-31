@@ -15,7 +15,7 @@ import org.bukkit.event.server.ServerLoadEvent;
 import org.bukkit.scheduler.BukkitTask;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.time.Duration;
+import java.time.*;
 import java.util.*;
 import java.util.logging.Level;
 
@@ -30,37 +30,80 @@ final class Maintenance implements Listener,TabExecutor {
     private final boolean advertiseWaiting;
     private volatile boolean active=true,serverReady;
     private ShutdownPlan plan;
+    private final Path restartDir;
+    private final boolean restartEnabled,wrapperMode;
+    private final String launchToken,resumeToken;
+    private final DailyRestart daily;
+    private boolean lockStateHealthy=true;
+    private RestartHandoff.Intent pendingHandoff;
     Maintenance(EloadoaCorePaper plugin){
         this.plugin=plugin;advertiseWaiting=plugin.getConfig().getBoolean("maintenance.advertise-wait-state",true);file=plugin.getDataFolder().toPath().resolve("maintenance-state.txt");
         try{locked=MaintenanceLock.read(file);}
-        catch(IOException|RuntimeException e){locked=true;plugin.getLogger().log(Level.SEVERE,"Maintenance state unreadable; locking admissions. Use maintenance off to repair.",e);}
+        catch(IOException|RuntimeException e){locked=true;lockStateHealthy=false;plugin.getLogger().log(Level.SEVERE,"Maintenance state unreadable; locking admissions. Use maintenance off to repair.",e);}
+        restartDir=plugin.getDataFolder().toPath();
+        restartEnabled=plugin.getConfig().getBoolean("restart.enabled",true);
+        String mode=plugin.getConfig().getString("restart.mode","panel");
+        wrapperMode="wrapper".equalsIgnoreCase(mode);
+        launchToken=System.getenv("ELOADOA_RESTART_TOKEN");
+        resumeToken=System.getenv("ELOADOA_RESTART_RESUME");
+        DailyRestart schedule=null;
+        if(restartEnabled&&plugin.getConfig().getBoolean("restart.automatic",false)){
+            if(!wrapperMode||!RestartHandoff.validToken(launchToken))
+                plugin.getLogger().warning("Automatic restarts require restart.mode: wrapper and the launched restart wrapper. Automatic scheduling is disabled.");
+            else try{
+                schedule=new DailyRestart(ZoneId.of(plugin.getConfig().getString("restart.timezone","America/New_York")),
+                    LocalTime.parse(plugin.getConfig().getString("restart.time","06:00")),
+                    plugin.getConfig().getInt("restart.countdown-seconds",300));
+            }catch(RuntimeException e){plugin.getLogger().warning("Invalid daily restart configuration; automatic scheduling is disabled.");}
+        }
+        daily=schedule;
+        if(!wrapperMode&&!"panel".equalsIgnoreCase(mode))plugin.getLogger().warning("Unknown restart mode; panel-assisted restart will be used.");
         bar=Bukkit.createBossBar("Eloadoa SMP | Maintenance",BarColor.YELLOW,BarStyle.SOLID);
         bar.setVisible(false);
         Bukkit.getPluginManager().registerEvents(this,plugin);
-        for(String name:List.of("shutdown","maintenance")){
+        for(String name:List.of("shutdown","maintenance","smprestart")){
             var command=Objects.requireNonNull(plugin.getCommand(name));command.setExecutor(this);command.setTabCompleter(this);
         }
         task=Bukkit.getScheduler().runTaskTimer(plugin,this::tick,1,20);
-        if(locked)plugin.getLogger().info("Maintenance lock active. Run maintenance off when ready to admit players.");
+        if(locked)plugin.getLogger().info("Maintenance lock active. A valid requested restart may restore prior admissions at startup; otherwise use maintenance off.");
+        if(restartEnabled)plugin.getLogger().info("Eloadoa restart mode: "+(wrapperMode?"wrapper":"panel-assisted")+(wrapperMode&&!RestartHandoff.validToken(launchToken)?" (wrapper unavailable)":"")+".");
     }
     private static long now(){return System.nanoTime()/1_000_000L;}
     private static Component reason(){return Component.text(MaintenanceSignal.KICK_REASON,NamedTextColor.GOLD);}
     private boolean persist(boolean value,CommandSender sender){
-        try{MaintenanceLock.write(file,value);locked=value;return true;}
+        try{MaintenanceLock.write(file,value);locked=value;lockStateHealthy=true;return true;}
         catch(IOException|RuntimeException e){sender.sendMessage("Maintenance state could not be saved. No change applied.");plugin.getLogger().log(Level.SEVERE,"Could not save maintenance lock",e);return false;}
     }
     private void say(String message){Bukkit.broadcast(Component.text("ELOADOA | ",NamedTextColor.GOLD).append(Component.text(message,NamedTextColor.YELLOW)));}
     private void showBar(){
         if(plan==null)return;
         int left=plan.remaining(now());
-        bar.setTitle("Eloadoa SMP | Shutdown in "+ShutdownPlan.display(left));
+        bar.setTitle("Eloadoa SMP | "+(plan.restart?"Restart":"Shutdown")+" in "+ShutdownPlan.display(left));
         bar.setProgress(Math.clamp((double)left/plan.duration,0,1));
         bar.setColor(left<=30?BarColor.RED:BarColor.YELLOW);
         for(Player player:Bukkit.getOnlinePlayers())bar.addPlayer(player);
         bar.setVisible(true);
     }
     private void clearBar(){bar.setVisible(false);bar.removeAll();}
-    @EventHandler public void loaded(ServerLoadEvent event){serverReady=true;}
+    @EventHandler public void loaded(ServerLoadEvent event){
+        if(event.getType()==ServerLoadEvent.LoadType.STARTUP){
+            // Only a requested restart that reached the shutdown handoff may restore previous admission.
+            try{
+                Path marker=restartDir.resolve(wrapperMode?RestartHandoff.RESUME:RestartHandoff.PANEL_FILE);
+                String expected=wrapperMode?resumeToken:RestartHandoff.PANEL;
+                boolean existed=java.nio.file.Files.exists(marker,java.nio.file.LinkOption.NOFOLLOW_LINKS);
+                var intent=RestartHandoff.consume(marker,expected,System.currentTimeMillis());
+                // Invalidate a handoff left over from a different mode before reopening.
+                java.nio.file.Files.deleteIfExists(restartDir.resolve(wrapperMode?RestartHandoff.PANEL_FILE:RestartHandoff.RESUME));
+                if(!wrapperMode)java.nio.file.Files.deleteIfExists(restartDir.resolve(RestartHandoff.REQUEST));
+                if(intent.isPresent()&&locked&&lockStateHealthy&&!intent.get().previouslyLocked()){
+                    if(persist(false,Bukkit.getConsoleSender()))plugin.getLogger().info("Requested restart complete. Normal admissions restored.");
+                }else if(existed&&intent.isEmpty())plugin.getLogger().warning("Stale or invalid restart handoff; maintenance lock unchanged.");
+            }catch(IOException|RuntimeException e){plugin.getLogger().log(Level.WARNING,"Restart handoff could not be verified; maintenance lock unchanged.",e);}
+            if(daily!=null)daily.start(Instant.now());
+        }
+        serverReady=true;
+    }
     /** Status pings may run asynchronously: only immutable/volatile data is read. */
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
     public void backendStatus(PaperServerListPingEvent event){
@@ -78,31 +121,33 @@ final class Maintenance implements Listener,TabExecutor {
     @EventHandler public void quit(PlayerQuitEvent event){bar.removePlayer(event.getPlayer());}
     @Override public boolean onCommand(CommandSender sender,Command command,String label,String[] args){
         if(!sender.hasPermission(ADMIN)){sender.sendMessage("You do not have permission.");return true;}
+        boolean restart=command.getName().equals("smprestart");
         boolean shutdown=command.getName().equals("shutdown");
-        if(args.length!=1){sender.sendMessage(shutdown?"Usage: /shutdown <30s-24h|cancel|status>":"Usage: /maintenance <on|off|status>");return true;}
+        if(args.length!=1){sender.sendMessage(restart?"Usage: /smprestart <30s-24h|cancel|status|next>":shutdown?"Usage: /shutdown <30s-24h|cancel|status>":"Usage: /maintenance <on|off|status>");return true;}
         String arg=args[0].toLowerCase(Locale.ROOT);
+        if(restart&&arg.equals("next")){
+            sender.sendMessage(daily==null?"Automatic restarts are disabled.":("Next automatic restart: "+daily.next()));return true;
+        }
         if(arg.equals("status")){
-            sender.sendMessage("Eloadoa SMP: "+(stopping?"stopping":plan!=null?"shutdown in "+ShutdownPlan.display(plan.remaining(now())):locked?"maintenance locked":"normal admissions")+"; whitelist still applies.");
+            sender.sendMessage("Eloadoa SMP: "+(stopping?"stopping":plan!=null?plan.action()+" in "+ShutdownPlan.display(plan.remaining(now())):locked?"maintenance locked":"normal admissions")+"; whitelist still applies.");
+            if(restart)sender.sendMessage("Restart mode: "+(!restartEnabled?"disabled":wrapperMode?(RestartHandoff.validToken(launchToken)?"wrapper":"wrapper unavailable"):"panel-assisted; Start in Nexus after stopping")+".");
             return true;
         }
         if(stopping){sender.sendMessage("Shutdown has already begun.");return true;}
-        if(shutdown){
+        if(shutdown||restart){
             if(arg.equals("cancel")){
-                if(plan==null){sender.sendMessage("There is no scheduled shutdown.");return true;}
+                if(plan==null||plan.restart!=restart){sender.sendMessage("There is no scheduled "+(restart?"restart":"shutdown")+".");return true;}
                 if(!persist(plan.previouslyLocked,sender))return true;
-                plan=null;clearBar();say("Scheduled shutdown canceled. "+(locked?"Maintenance remains active.":"Normal admissions restored."));return true;
+                String action=plan.action();
+                plan=null;clearBar();say("Scheduled "+action+" canceled. "+(locked?"Maintenance remains active.":"Normal admissions restored."));return true;
             }
-            if(plan!=null){sender.sendMessage("Cancel the current shutdown before scheduling another.");return true;}
+            if(plan!=null){sender.sendMessage("Cancel the current "+plan.action()+" before scheduling another.");return true;}
             var seconds=ShutdownPlan.parse(arg);
-            if(seconds.isEmpty()){sender.sendMessage("Choose a duration from 30s to 24h, for example /shutdown 5m.");return true;}
-            boolean previous=locked;
-            if(!persist(true,sender))return true;
-            plan=new ShutdownPlan(seconds.getAsInt(),now(),System.currentTimeMillis(),previous);
-            showBar();say("Server shutdown in "+ShutdownPlan.display(plan.duration)+". New non-staff joins are paused. Please finish your activities.");
-            plugin.getLogger().info("Scheduled shutdown by "+sender.getName()+" in "+plan.duration+" seconds.");
+            if(seconds.isEmpty()){sender.sendMessage("Choose a duration from 30s to 24h, for example /"+(restart?"smprestart":"shutdown")+" 5m.");return true;}
+            schedule(sender,seconds.getAsInt(),restart);
         }else{
             if(!Set.of("on","off").contains(arg)){sender.sendMessage("Usage: /maintenance <on|off|status>");return true;}
-            if(plan!=null){sender.sendMessage("Cancel the scheduled shutdown before changing maintenance mode.");return true;}
+            if(plan!=null){sender.sendMessage("Cancel the scheduled "+plan.action()+" before changing maintenance mode.");return true;}
             boolean target=arg.equals("on");
             if(!persist(target,sender))return true;
             say(locked?"Maintenance enabled. Current players may remain; new non-staff joins are paused.":"Maintenance ended. Normal admissions restored.");
@@ -110,32 +155,63 @@ final class Maintenance implements Listener,TabExecutor {
         }
         return true;
     }
+    private boolean schedule(CommandSender sender,int seconds,boolean restart){
+        if(restart&&(!restartEnabled||wrapperMode&&!RestartHandoff.validToken(launchToken))){
+            sender.sendMessage(restartEnabled?"Restart wrapper is not running. Configure the wrapper or use restart.mode: panel.":"Eloadoa restarts are disabled.");
+            return false;
+        }
+        if(restart&&!serverReady){sender.sendMessage("Wait until server startup is complete.");return false;}
+        boolean previous=locked;
+        if(!persist(true,sender))return false;
+        plan=new ShutdownPlan(seconds,now(),System.currentTimeMillis(),previous,restart);
+        showBar();say("Server "+plan.action()+" in "+ShutdownPlan.display(plan.duration)+". New non-staff joins are paused. Please finish your activities.");
+        if(restart&&!wrapperMode)sender.sendMessage("Panel-assisted restart: wait for the SMP to stop, then click Start in Nexus. Do not click Stop during the countdown.");
+        plugin.getLogger().info("Scheduled "+plan.action()+" by "+sender.getName()+" in "+plan.duration+" seconds.");
+        return true;
+    }
     @Override public List<String> onTabComplete(CommandSender sender,Command command,String alias,String[] args){
         if(!sender.hasPermission(ADMIN)||args.length!=1)return List.of();
-        return (command.getName().equals("shutdown")?List.of("5m","10m","30s","cancel","status"):List.of("on","off","status")).stream().filter(s->s.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
+        List<String> choices=switch(command.getName()){
+            case "shutdown"->List.of("5m","10m","30s","cancel","status");
+            case "smprestart"->List.of("5m","10m","30s","cancel","status","next");
+            default->List.of("on","off","status");
+        };
+        return choices.stream().filter(s->s.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
     }
     private void tick(){
+        if(serverReady&&daily!=null&&daily.due(Instant.now())){
+            if(!locked&&plan==null&&!stopping)schedule(Bukkit.getConsoleSender(),daily.warningSeconds,true);
+            else plugin.getLogger().info("Skipping daily restart because maintenance or a countdown is already active.");
+        }
         if(plan==null)return;
         int left=plan.remaining(now());
         if(left==0){finish();return;}
         showBar();
         if(plan.warning(left)){
-            say("Server shutdown in "+ShutdownPlan.display(left)+".");
+            say("Server "+plan.action()+" in "+ShutdownPlan.display(left)+".");
             if(left<=5)for(Player p:Bukkit.getOnlinePlayers()){
-                p.showTitle(Title.title(Component.text("SERVER MAINTENANCE",NamedTextColor.RED),Component.text(left+" second"+(left==1?"":"s"),NamedTextColor.GOLD),Title.Times.times(Duration.ZERO,Duration.ofMillis(850),Duration.ofMillis(100))));
+                p.showTitle(Title.title(Component.text(plan.restart?"SERVER RESTART":"SERVER MAINTENANCE",NamedTextColor.RED),Component.text(left+" second"+(left==1?"":"s"),NamedTextColor.GOLD),Title.Times.times(Duration.ZERO,Duration.ofMillis(850),Duration.ofMillis(100))));
                 p.playSound(p.getLocation(),Sound.BLOCK_NOTE_BLOCK_PLING,0.6f,1f);
             }
         }
     }
     private void finish(){
+        ShutdownPlan completed=plan;
         plan=null;clearBar();stopping=true;
-        say("Maintenance starting. Saving worlds and player data.");
+        say((completed.restart?"Restart":"Maintenance")+" starting. Saving worlds and player data.");
         try{
             Bukkit.savePlayers();
             for(World world:Bukkit.getWorlds())world.save();
         }catch(RuntimeException e){
             stopping=false;plugin.getLogger().log(Level.SEVERE,"Shutdown canceled because saving failed; maintenance remains locked.",e);
             say("Shutdown stopped because saving failed. Staff will investigate.");return;
+        }
+        if(completed.restart){
+            // Intent is only published by close() after the explicit save succeeded and
+            // normal shutdown has begun. A signal or stop during the countdown cannot create it.
+            pendingHandoff=new RestartHandoff.Intent(wrapperMode?launchToken:RestartHandoff.PANEL,
+                    completed.previouslyLocked,System.currentTimeMillis());
+            if(!wrapperMode)plugin.getLogger().info("Panel-assisted restart: once offline, click Start in Nexus.");
         }
         // The normal server shutdown saves again and runs plugin shutdown hooks.
         for(Player p:List.copyOf(Bukkit.getOnlinePlayers())){
@@ -146,5 +222,16 @@ final class Maintenance implements Listener,TabExecutor {
     String snapshot(){
         return "{\"mode\":\""+(plan!=null?"countdown":locked?"locked":"open")+"\",\"deadline\":"+(plan!=null?plan.deadlineMs:0)+"}";
     }
-    void close(){active=false;task.cancel();clearBar();}
+    void close(){
+        active=false;task.cancel();clearBar();
+        if(pendingHandoff!=null&&stopping){
+            try{
+                // Time of the intentional onDisable handoff, not countdown creation.
+                RestartHandoff.write(restartDir.resolve(wrapperMode?RestartHandoff.REQUEST:RestartHandoff.PANEL_FILE),
+                        new RestartHandoff.Intent(pendingHandoff.token(),pendingHandoff.previouslyLocked(),System.currentTimeMillis()));
+                plugin.getLogger().info("Requested restart handoff saved.");
+            }catch(IOException|RuntimeException e){plugin.getLogger().log(Level.SEVERE,"Restart handoff could not be saved. Start manually and use maintenance off when ready.",e);}
+            pendingHandoff=null;
+        }
+    }
 }

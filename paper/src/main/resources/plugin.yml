@@ -1,5 +1,5 @@
 name: EloadoaCore
-version: 0.1.6
+version: 0.1.7
 main: dev.eloadoa.core.paper.EloadoaCorePaper
 api-version: '1.21.11'
 description: Eloadoa network profile dashboard and gameplay telemetry.
@@ -20,6 +20,10 @@ commands:
     description: Schedule or cancel a graceful SMP shutdown.
     permission: eloadoa.core.maintenance.admin
     usage: /shutdown <duration|cancel|status>
+  smprestart:
+    description: Schedule or cancel a graceful SMP restart.
+    permission: eloadoa.core.maintenance.admin
+    usage: /smprestart <duration|cancel|status|next>
   maintenance:
     description: Pause or restore normal SMP admissions.
     permission: eloadoa.core.maintenance.admin
