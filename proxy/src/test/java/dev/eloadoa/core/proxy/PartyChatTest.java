@@ -27,7 +27,7 @@ public final class PartyChatTest {
     }
     static void run()throws Exception{
         root=Files.createTempDirectory("core-party-");
-        bounds();routes();spoofing();spam();changes();failures();compatibility();
+        bounds();routes();spoofing();spam();changes();failures();duplicateLogin();compatibility();
         System.out.println("PASS: "+checks+" party chat mute, protocol abuse, duplicate login and compatibility checks.");
     }
     private static void bounds(){
