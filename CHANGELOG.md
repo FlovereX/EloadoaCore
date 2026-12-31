@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+- Paper-only scheduled shutdown and persistent maintenance admission lock, with countdown boss bar, chat, titles and sounds.
+- Cancel restores the previous lock; ordinary admission checks and whitelist remain unchanged.
+- Saves players/worlds and requests normal server shutdown. Optional read-only signed Discord bridge status. No proxy protocol changes.
+
 ## 0.1.2
 - Add read-only Market/Sell Prices menu, live EssentialsX base prices, paginated catalog, QuickShop guidance, and gated Auction House link.
 - Use bounded main-thread price scans, shared cooldown, and fail-closed unavailable state.

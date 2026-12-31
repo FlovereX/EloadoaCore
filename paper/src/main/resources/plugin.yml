@@ -1,5 +1,5 @@
 name: EloadoaCore
-version: 0.1.2
+version: 0.1.3
 main: dev.eloadoa.core.paper.EloadoaCorePaper
 api-version: '1.21.11'
 description: Eloadoa network profile dashboard and gameplay telemetry.
@@ -16,6 +16,14 @@ commands:
     aliases: [sellprices]
     permission: eloadoa.core.market
     usage: /market
+  shutdown:
+    description: Schedule or cancel a graceful SMP shutdown.
+    permission: eloadoa.core.maintenance.admin
+    usage: /shutdown <duration|cancel|status>
+  maintenance:
+    description: Pause or restore normal SMP admissions.
+    permission: eloadoa.core.maintenance.admin
+    usage: /maintenance <on|off|status>
 permissions:
   eloadoa.core.use:
     description: Access the core dashboard and network commands.
@@ -26,3 +34,9 @@ permissions:
   eloadoa.core.market:
     description: Browse the read-only market directory.
     default: true
+  eloadoa.core.maintenance.admin:
+    description: Control the SMP maintenance lock and scheduled shutdown.
+    default: op
+  eloadoa.core.maintenance.bypass:
+    description: Join a maintenance-locked SMP only if normal admission checks pass.
+    default: op

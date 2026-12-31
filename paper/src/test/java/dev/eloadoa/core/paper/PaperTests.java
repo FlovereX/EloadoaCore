@@ -42,7 +42,40 @@ public final class PaperTests {
         yes(!cache.accept(a,new Wire.Response(third.nonce(),profile)),"logout invalidates token");
         cache.request(a);cache.clear();yes(cache.cachedProfile(a).isEmpty()&&cache.request(a).isPresent(),"shutdown clears cache");
         market();
-        System.out.println("PASS: "+checks+" Paper sampler, profile cache and market checks.");
+        maintenance();
+        System.out.println("PASS: "+checks+" Paper sampler, profile cache, market and maintenance checks.");
+    }
+    private static void maintenance(){
+        yes(ShutdownPlan.parse("30s").orElseThrow()==30,"minimum shutdown duration");
+        yes(ShutdownPlan.parse("5m").orElseThrow()==300,"minute syntax");
+        yes(ShutdownPlan.parse("24h").orElseThrow()==86400,"maximum shutdown duration");
+        for(String bad:List.of("0s","29s","25h","-5m","99999h","1","5.5m","cancel","999999m","5ms"))
+            yes(ShutdownPlan.parse(bad).isEmpty(),"invalid duration "+bad);
+        var plan=new ShutdownPlan(300,1000,100000,false);
+        yes(plan.remaining(1000)==300&&plan.deadlineMs==400000&&!plan.previouslyLocked,"initial plan");
+        yes(plan.remaining(1500)==300&&plan.remaining(2000)==299,"ceil seconds");
+        yes(!plan.warning(299)&&plan.warning(180)&&!plan.warning(180),"threshold only once");
+        yes(plan.warning(59)&&!plan.warning(58),"lag crosses threshold without replay");
+        yes(plan.warning(5)&&plan.warning(4)&&plan.warning(3)&&plan.warning(2)&&plan.warning(1),"final countdown");
+        yes(!plan.warning(0)&&plan.remaining(301000)==0&&plan.remaining(999999)==0,"bounded expiry");
+        yes(ShutdownPlan.display(3661).equals("01:01:01"),"duration formatting");
+        var locked=new ShutdownPlan(30,0,0,true);
+        yes(locked.previouslyLocked,"cancel preserves prior lock");
+        try{
+            java.nio.file.Path dir=java.nio.file.Files.createTempDirectory("eloadoa-maintenance-test");
+            java.nio.file.Path file=dir.resolve("maintenance-state.txt");
+            try{
+                yes(!MaintenanceLock.read(file),"missing lock defaults open");
+                MaintenanceLock.write(file,true);
+                yes(MaintenanceLock.read(file),"lock persists across reload");
+                MaintenanceLock.write(file,false);
+                yes(!MaintenanceLock.read(file),"explicit reopen persists");
+                java.nio.file.Files.writeString(file,"broken");
+                try{MaintenanceLock.read(file);throw new AssertionError("invalid lock accepted");}catch(java.io.IOException expected){yes(true,"corrupt lock rejected");}
+                MaintenanceLock.write(file,true);
+                yes(MaintenanceLock.read(file),"explicit repair works");
+            }finally{java.nio.file.Files.deleteIfExists(file);java.nio.file.Files.deleteIfExists(dir);}
+        }catch(java.io.IOException e){throw new AssertionError(e);}
     }
     private static void market(){
         var clock=new AtomicLong(0);

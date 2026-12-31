@@ -37,6 +37,9 @@ public final class EloadoaCorePaper extends JavaPlugin implements Listener,Plugi
     private ForemanContext foreman;
     private boolean guildHook;
     private MarketMenu market;
+    private Maintenance maintenance;
+    /** Read-only main-thread snapshot for the optional signed Discord bridge. */
+    public String maintenanceStatus(){return maintenance==null?"null":maintenance.snapshot();}
     @Override public void onEnable(){
         saveDefaultConfig();getConfig().options().copyDefaults(true);saveConfig();
         survivalWorlds=Set.copyOf(getConfig().getStringList("stats.survival-worlds"));
@@ -57,12 +60,14 @@ public final class EloadoaCorePaper extends JavaPlugin implements Listener,Plugi
         }
         market=new MarketMenu(this,Set.copyOf(getConfig().getStringList("market.survival-worlds")),
                 this::foremanPhase,getConfig().getBoolean("market.enabled",true));
+        maintenance=new Maintenance(this);
         getServer().getScheduler().runTaskTimer(this,this::sample,1200L,1200L);
         // Keep cached profile/online friend status fresh for placeholders; no disk writes for reads.
         getServer().getScheduler().runTaskTimer(this,()->Bukkit.getOnlinePlayers().forEach(this::request),60L,900L);
         getLogger().info("EloadoaCore Paper enabled. Waiting for the Velocity Core bridge.");
     }
     @Override public void onDisable(){
+        if(maintenance!=null){maintenance.close();maintenance=null;}
         if(market!=null)market.close();
         for(Player p:Bukkit.getOnlinePlayers())if(p.getOpenInventory().getTopInventory().getHolder() instanceof Menu)p.closeInventory();
         if(unregisterPlaceholders!=null)unregisterPlaceholders.run();

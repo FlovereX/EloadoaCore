@@ -1,18 +1,39 @@
 # EloadoaCore
 
-Eloadoa's shared network profiles, friends, parties, and read-only integration API. Version **0.1.2** is designed for the existing Velocity 4.4.1 proxy and Paper 1.21.11 Eloadoa backend.
+Eloadoa's shared network profiles, friends, parties, and read-only integration API. Version **0.1.3** is designed for the existing Velocity 4.4.1 proxy and Paper 1.21.11 Eloadoa backend.
 
 ## Download
 
-[Velocity JAR](dist/EloadoaCore-Velocity-0.1.2.jar) • [Paper JAR](dist/EloadoaCore-Paper-0.1.2.jar)
+[Velocity JAR](dist/EloadoaCore-Velocity-0.1.3.jar) • [Paper JAR](dist/EloadoaCore-Paper-0.1.3.jar)
 
-Two different JARs implement one system; install each on the correct server. No external database is needed. Existing deployments can install only the 0.1.2 Paper JAR while keeping the 0.1.1 Velocity JAR: the protocol and persistence are unchanged.
+Two different JARs implement one system; install each on the correct server. No external database is needed. Existing deployments can install only the 0.1.3 Paper JAR while keeping the 0.1.1 Velocity JAR: the protocol and persistence are unchanged.
 
 | Server | File | Runtime |
 | --- | --- | --- |
-| Velocity proxy | EloadoaCore-Velocity-0.1.2.jar | Velocity 4.4.1, Java 25 |
-| Eloadoa SMP (same backend as hub) | EloadoaCore-Paper-0.1.2.jar | Paper 1.21.11, Java 21 |
+| Velocity proxy | EloadoaCore-Velocity-0.1.3.jar | Velocity 4.4.1, Java 25 |
+| Eloadoa SMP (same backend as hub) | EloadoaCore-Paper-0.1.3.jar | Paper 1.21.11, Java 21 |
 | Seven Crowns | Nothing for now | Not enabled |
+
+## Scheduled maintenance (0.1.3)
+
+Replace only the Eloadoa SMP Paper Core jar. Existing Velocity Core 0.1.1/0.1.2 remains compatible. Do not install this on the verification backend or Seven Crowns. Finish or explicitly pause Chunky, and back up before the first real shutdown.
+
+| Command | Function |
+| --- | --- |
+| `/shutdown 5m` | Schedule a shutdown (30s to 24h), pause new regular-player joins |
+| `/shutdown cancel` | Cancel the countdown and restore the previous admission lock |
+| `/shutdown status` | Show remaining time and admission mode |
+| `/maintenance on` | Pause new regular-player joins, keeping current players connected |
+| `/maintenance off` | Resume normal admission checks |
+| `/maintenance status` | Check current maintenance state |
+
+Use `eloadoacore:shutdown` or `eloadoacore:maintenance` if another plugin owns the unqualified command. Both commands are OP-only by default; grant `eloadoa.core.maintenance.admin` only to trusted administrators. Grant `eloadoa.core.maintenance.bypass` to staff allowed to enter during maintenance. Neither permission bypasses the Bukkit whitelist, bans, proxy authentication, or other plugins' denials. A countdown locks admissions immediately, without kicking existing players; cancellation restores the previous lock. The lock is persisted in `plugins/EloadoaCore/maintenance-state.txt`, and stays locked after a real shutdown or an interrupted countdown. Restarting never resumes a countdown. Run `maintenance off` after restarting and checking readiness. Back up this file with the server.
+
+Countdowns use monotonic time, show a boss bar and threshold announcements, and show final-second title/sound warnings. The server saves players/worlds before requesting normal shutdown and sending a maintenance disconnect message. If saving throws, it stays up and locked; investigate logs. The panel may independently restart a stopped server depending on its service policy. Check the Nexus state. Direct panel Stop and vanilla /stop do **not** initiate our countdown. Existing Velocity fallback handling is unchanged: no route or access to Seven Crowns or verification is granted. The disconnect text may be wrapped/replaced by Velocity or Geyser.
+
+Optional Discord integration uses bot 2.10.0 and SMP EloadoaBridge 0.5.0 on the existing signed private snapshot connection. No new secret or port is required. Publish a maintenance announcement in the configured announcement channel and update the same existing server-status card. Status distinguishes planned maintenance from reachability and stale backend data. Normal server operation does not depend on Discord delivery.
+
+Test with an approved non-OP account, an authorized staff account, and Java/Bedrock: maintain on/off, denied new joins, continued existing sessions, a scheduled shutdown then cancel, visible countdown and no duplicate notices. Verify whitelist denials still work. Then test a real shutdown on a backed-up server; restart, confirm the lock persists, reopen and verify the Discord status. Do not run a real countdown during Chunky or a live event without coordinating.
 
 ## Market directory (0.1.2)
 
@@ -42,7 +63,7 @@ This avoids multiple servers writing the same file or needing shared MySQL crede
 
 1. Back up the proxy and Eloadoa Paper servers. Stop them for installation.
 2. Put the Velocity JAR into the proxy's plugins directory. Put the Paper JAR into Eloadoa Paper's plugins directory. **Do not put both JARs on one server.** Leave existing guild and Skript files intact.
-3. Start Velocity. Look for `EloadoaCore 0.1.2 enabled`. It creates `plugins/eloadoacore/config.properties` and stores its data in `plugins/eloadoacore/profiles.properties` once the first player registers.
+3. Start Velocity. Look for `EloadoaCore 0.1.3 enabled`. It creates `plugins/eloadoacore/config.properties` and stores its data in `plugins/eloadoacore/profiles.properties` once the first player registers.
 4. Verify `enabled-servers=eloadoa` matches the exact backend key under `[servers]` in velocity.toml. The default deliberately excludes Seven Crowns.
 5. Start Paper. Look for `EloadoaCore Paper enabled. Waiting for the Velocity Core bridge.` It creates `plugins/EloadoaCore/config.yml`.
 6. Join through Velocity. Wait a few seconds, then run `/profile`, `/networkprofile`, `/friend` and `/party`. Use a second non-OP test account to verify invitations, chat and GUI interactions.
