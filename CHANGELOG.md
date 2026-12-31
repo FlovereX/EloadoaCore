@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.5
+- Fresh proxy arrivals in verify may wait during a confirmed outage or maintenance when their authenticated UUID is present in the last-known SMP whitelist cache.
+- Correlated, fixed-length private verification bridge lookup, bounded candidates, and /smpwait join for recovery. No new route, whitelist grant, or bypass.
+- Requires bot 2.11.0 and Bridge 0.6.0 on SMP and verify for fresh arrivals. Paper Core 0.1.4 remains compatible; displaced-player waiting is unchanged.
+
 ## 0.1.4
 - Session-scoped maintenance waiting lobby for established SMP players redirected by existing Velocity fallback. Explicit kick reason and prior SMP admission required.
 - Private backend readiness status marker, ten-second checks and confirmation, waiting boss bar and ready title, bounded one-shot return, opt-out, and normal server admission enforcement.

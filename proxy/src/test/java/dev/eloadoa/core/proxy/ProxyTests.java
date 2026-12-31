@@ -26,6 +26,20 @@ public final class ProxyTests {
     private interface Checked {void run()throws Exception;}
     private static void invalid(Checked r,String label)throws Exception{try{r.run();throw new AssertionError("Expected rejection: "+label);}catch(IOException|IllegalArgumentException e){checks++;}}
     private static void waiting()throws Exception{
+        for(Status status:Status.values()){
+            yes(FreshArrival.mayQueue(true,status)==(status==Status.LOCKED||status==Status.UNREACHABLE),"fresh join requires last-listed membership and outage");
+            yes(!FreshArrival.mayQueue(false,status),"unknown or unlisted UUID cannot enroll");
+        }
+        UUID nonce=UUID.randomUUID();
+        for(byte kind=WaitWire.REQUEST;kind<=WaitWire.UNKNOWN;kind++){
+            var packet=WaitWire.decode(WaitWire.encode(kind,nonce));
+            yes(packet.kind()==kind&&packet.nonce().equals(nonce),"wire correlation");
+        }
+        invalid(()->WaitWire.decode(new byte[17]),"short waiting response");
+        invalid(()->WaitWire.decode(new byte[19]),"oversized waiting response");
+        byte[] invalidVersion=WaitWire.encode(WaitWire.ELIGIBLE,nonce);invalidVersion[0]=2;
+        invalid(()->WaitWire.decode(invalidVersion),"wrong waiting version");
+        invalid(()->WaitWire.encode((byte)5,nonce),"wrong kind");
         String open=MaintenanceSignal.advertise("Paper 1.21.11",true);
         String locked=MaintenanceSignal.advertise("Paper 1.21.11",false);
         yes(MaintenanceSignal.parse(open)==Status.OPEN,"explicit open marker");

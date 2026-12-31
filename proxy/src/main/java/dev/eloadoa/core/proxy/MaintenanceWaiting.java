@@ -4,6 +4,7 @@ import com.velocitypowered.api.command.SimpleCommand;
 import com.velocitypowered.api.event.player.KickedFromServerEvent;
 import com.velocitypowered.api.proxy.*;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
+import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
 import com.velocitypowered.api.scheduler.ScheduledTask;
 import com.velocitypowered.api.permission.Tristate;
 import dev.eloadoa.core.protocol.MaintenanceSignal;
@@ -18,21 +19,36 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 
-/** Tracks only trusted maintenance kicks of players already connected to the SMP.
+/** Tracks trusted maintenance kicks and last-known listed fresh arrivals.
  * No persistent entitlement, no forwarding bypass, no RCON, no new network port. */
 final class MaintenanceWaiting implements AutoCloseable {
-    private static final int MAX_IN_FLIGHT=4;
+    private static final int MAX_IN_FLIGHT=4,MAX_CANDIDATES=64;
+    private static final MinecraftChannelIdentifier WAIT_CHANNEL=MinecraftChannelIdentifier.from(WaitWire.CHANNEL);
     private static final String RETURN_PERMISSION="eloadoa.core.maintenance.return";
     private final ProxyServer proxy;
+    private final Object plugin;
     private final RegisteredServer smp,lobby;
     private final ScheduledTask task;
     // Player object identity ties tickets to a live proxy session, never an offline UUID.
+    private final Set<Player> seen=Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Map<Player,Lookup> lookups=new IdentityHashMap<>();
+    private final Map<Player,Long> cooldown=new IdentityHashMap<>();
     private final Set<Player> admitted=Collections.newSetFromMap(new IdentityHashMap<>());
     private final Map<Player,Seat> tickets=new IdentityHashMap<>();
     private final Set<Seat> inFlight=Collections.newSetFromMap(new IdentityHashMap<>());
     private final String command;
     private boolean closed,probing;
     private static long now(){return System.nanoTime()/1_000_000L;}
+    private static final class Lookup {
+        final UUID nonce=UUID.randomUUID();
+        final ServerConnection connection;
+        final long requested;
+        final boolean manual;
+        long approvedAt=Long.MIN_VALUE;
+        Lookup(ServerConnection connection,long time,boolean manual){this.connection=connection;requested=time;this.manual=manual;}
+        boolean approved(){return approvedAt!=Long.MIN_VALUE;}
+        boolean expired(long time){return time-requested>=30000;}
+    }
     private static final class Seat {
         final Player player;
         final ReturnTicket ticket;
@@ -47,7 +63,7 @@ final class MaintenanceWaiting implements AutoCloseable {
         void hide(){if(bar!=null){player.hideBossBar(bar);bar=null;}}
     }
     MaintenanceWaiting(ProxyServer proxy,Object plugin,Logger log,RegisteredServer smp,RegisteredServer lobby){
-        this.proxy=proxy;this.smp=smp;this.lobby=lobby;
+        this.proxy=proxy;this.plugin=plugin;this.smp=smp;this.lobby=lobby;
         var manager=proxy.getCommandManager();
         command=manager.hasCommand("smpwait")?"ecsmpwait":"smpwait";
         if(manager.hasCommand(command))throw new IllegalStateException("No free maintenance waiting command");
@@ -57,12 +73,13 @@ final class MaintenanceWaiting implements AutoCloseable {
                 String[] args=invocation.arguments();
                 if(args.length==0||args.length==1&&args[0].equalsIgnoreCase("status"))status(p);
                 else if(args.length==1&&args[0].equalsIgnoreCase("cancel"))cancel(p);
-                else send(p,"Usage: /"+command+" status or /"+command+" cancel",NamedTextColor.GRAY);
+                else if(args.length==1&&args[0].equalsIgnoreCase("join"))checkArrival(p,true);
+                else send(p,"Usage: /"+command+" status, join or cancel",NamedTextColor.GRAY);
             }
             @Override public List<String> suggest(Invocation invocation){
                 if(invocation.arguments().length>1)return List.of();
                 String prefix=invocation.arguments().length==0?"":invocation.arguments()[0].toLowerCase(Locale.ROOT);
-                return List.of("status","cancel").stream().filter(s->s.startsWith(prefix)).toList();
+                return List.of("status","join","cancel").stream().filter(s->s.startsWith(prefix)).toList();
             }
         });
         task=proxy.getScheduler().buildTask(plugin,this::probe).repeat(10,TimeUnit.SECONDS).schedule();
@@ -89,6 +106,8 @@ final class MaintenanceWaiting implements AutoCloseable {
     }
     synchronized void connected(Player p){
         if(closed)return;
+        boolean first=seen.add(p);
+        lookups.remove(p);
         if(on(p,smp)){
             admitted.add(p);
             Seat seat=tickets.get(p);
@@ -99,7 +118,7 @@ final class MaintenanceWaiting implements AutoCloseable {
         }
         admitted.remove(p);
         Seat seat=tickets.get(p);
-        if(seat==null)return;
+        if(seat==null){if(first&&on(p,lobby)&&permitted(p))checkArrival(p,false);return;}
         if(!on(p,lobby)||!permitted(p)){remove(p);return;}
         if(seat.ticket.stage()!=ReturnTicket.Stage.PENDING)return;
         if(!seat.ticket.arrive(now())){remove(p);return;}
@@ -108,20 +127,69 @@ final class MaintenanceWaiting implements AutoCloseable {
         send(p,"You can close the verification menu; your access is unchanged. /"+command+" cancel to stay here.",NamedTextColor.GRAY);
         send(p,"You will automatically return when staff reopen the SMP.",NamedTextColor.GRAY);
     }
-    synchronized void disconnected(Player p){admitted.remove(p);remove(p);}
+    synchronized void disconnected(Player p){admitted.remove(p);seen.remove(p);lookups.remove(p);cooldown.remove(p);remove(p);}
+    private synchronized void checkArrival(Player p,boolean manual){
+        if(closed||!on(p,lobby)||!permitted(p)){
+            if(manual)send(p,"This check is only available in the waiting lobby when transfers are allowed.",NamedTextColor.YELLOW);
+            return;
+        }
+        if(tickets.containsKey(p)||lookups.containsKey(p)){
+            if(manual)status(p);return;
+        }
+        long time=now();
+        if(lookups.size()>=MAX_CANDIDATES||time<cooldown.getOrDefault(p,Long.MIN_VALUE)){
+            if(manual)send(p,"Please wait before checking again.",NamedTextColor.YELLOW);
+            return;
+        }
+        var connection=p.getCurrentServer().orElse(null);
+        if(connection==null||!validConnection(p,connection))return;
+        Lookup lookup=new Lookup(connection,time,manual);
+        lookups.put(p,lookup);cooldown.put(p,time+10000);
+        if(manual)send(p,"Checking last-confirmed SMP whitelist membership.",NamedTextColor.GRAY);
+        try{
+            proxy.getScheduler().buildTask(plugin,()->sendLookup(p,lookup)).delay(1,TimeUnit.SECONDS).schedule();
+        }catch(RuntimeException e){lookups.remove(p);}
+    }
+    private synchronized void sendLookup(Player p,Lookup lookup){
+        if(closed||lookups.get(p)!=lookup||!validConnection(p,lookup.connection)){lookups.remove(p,lookup);return;}
+        try{
+            if(!lookup.connection.sendPluginMessage(WAIT_CHANNEL,WaitWire.encode(WaitWire.REQUEST,lookup.nonce))){
+                lookups.remove(p);if(lookup.manual)send(p,"Waiting eligibility check unavailable. Try /server "+smp.getServerInfo().getName()+" when it reopens.",NamedTextColor.YELLOW);
+            }
+        }catch(RuntimeException e){lookups.remove(p);}
+    }
+    private boolean validConnection(Player p,ServerConnection connection){
+        return connection.getServer().equals(lobby)&&connection.getPlayer()==p&&on(p,lobby)&&
+            p.getCurrentServer().filter(connection::equals).isPresent()&&permitted(p)&&proxy.getPlayer(p.getUniqueId()).filter(x->x==p).isPresent();
+    }
+    synchronized void waitReply(ServerConnection connection,Player p,byte[] data){
+        if(closed||!validConnection(p,connection))return;
+        Lookup lookup=lookups.get(p);
+        if(lookup==null||lookup.approved()||lookup.expired(now())||!lookup.connection.equals(connection))return;
+        WaitWire.Packet reply;
+        try{reply=WaitWire.decode(data);}catch(IllegalArgumentException e){return;}
+        if(!lookup.nonce.equals(reply.nonce())||reply.kind()==WaitWire.REQUEST)return;
+        if(reply.kind()==WaitWire.ELIGIBLE){
+            lookup.approvedAt=now(); // Next fresh private backend ping must still show maintenance or an outage.
+        }else{
+            lookups.remove(p);
+            if(lookup.manual)send(p,"Last-confirmed SMP whitelist membership could not be verified. Continue normal verification or contact staff.",NamedTextColor.YELLOW);
+        }
+    }
     private void remove(Player p){
         Seat seat=tickets.remove(p);if(seat!=null)seat.hide();
         // Keep outstanding requests counted until completion or a bounded timeout.
     }
     private synchronized void cancel(Player p){
         Seat seat=tickets.get(p);
+        if(lookups.remove(p)!=null){send(p,"Waiting eligibility check canceled.",NamedTextColor.GRAY);return;}
         if(seat==null){send(p,"You are not in the maintenance return queue.",NamedTextColor.GRAY);return;}
         if(seat.ticket.stage()==ReturnTicket.Stage.ATTEMPTING){send(p,"Return has already started. Wait for the connection result.",NamedTextColor.YELLOW);return;}
         remove(p);send(p,"Automatic return canceled. You can use /server "+smp.getServerInfo().getName()+" when it reopens.",NamedTextColor.GRAY);
     }
     private synchronized void status(Player p){
         Seat seat=tickets.get(p);
-        if(seat==null){send(p,"No active maintenance return. Use the usual verification or server access process.",NamedTextColor.GRAY);return;}
+        if(seat==null){send(p,lookups.containsKey(p)?"Checking last-confirmed whitelist membership and SMP readiness.":"No active maintenance return. Use /"+command+" join to check eligibility, or continue verification.",NamedTextColor.GRAY);return;}
         String message=switch(seat.ticket.stage()){
             case PENDING,WAITING -> "Waiting for confirmed SMP readiness.";
             case CONFIRMING,READY -> "SMP reports ready. Waiting for the next confirmation and a return slot.";
@@ -140,13 +208,20 @@ final class MaintenanceWaiting implements AutoCloseable {
             }
         }
         inFlight.removeIf(seat->seat.ticket.expired(time));
+        for(var entry:new ArrayList<>(lookups.entrySet())){
+            Player p=entry.getKey();Lookup lookup=entry.getValue();
+            if(!validConnection(p,lookup.connection)||lookup.expired(time)){
+                lookups.remove(p);
+                if(lookup.manual&&on(p,lobby)&&lookup.expired(time))send(p,"Waiting eligibility check timed out. Try /"+command+" join later.",NamedTextColor.YELLOW);
+            }
+        }
     }
     private void probe(){
         long started=now();
         synchronized(this){
             if(closed)return;
             prune(started);
-            if(probing||tickets.values().stream().noneMatch(s->s.ticket.stage()!=ReturnTicket.Stage.PENDING&&s.ticket.stage()!=ReturnTicket.Stage.ATTEMPTING))return;
+            if(probing||(lookups.values().stream().noneMatch(Lookup::approved)&&tickets.values().stream().noneMatch(s->s.ticket.stage()!=ReturnTicket.Stage.PENDING&&s.ticket.stage()!=ReturnTicket.Stage.ATTEMPTING)))return;
             probing=true;
         }
         try{
@@ -164,6 +239,19 @@ final class MaintenanceWaiting implements AutoCloseable {
             if(closed)return;
             long time=now();
             prune(time);
+            for(var entry:new ArrayList<>(lookups.entrySet())){
+                Player p=entry.getKey();Lookup lookup=entry.getValue();
+                if(!lookup.approved()||started<lookup.approvedAt)continue;
+                lookups.remove(p);
+                if(!FreshArrival.mayQueue(true,status)){
+                    if(lookup.manual)send(p,status==Status.OPEN?"The SMP is open. Use /server "+smp.getServerInfo().getName()+".":"SMP readiness is not confirmed. Ask staff or try again later.",NamedTextColor.YELLOW);
+                    continue;
+                }
+                Seat seat=new Seat(p,time);seat.ticket.arrive(time);tickets.put(p,seat);
+                seat.show(status==Status.LOCKED?"Eloadoa SMP | Under maintenance":"Eloadoa SMP | Offline or unreachable",BossBar.Color.YELLOW);
+                send(p,"Last-confirmed SMP whitelist membership found. Waiting for staff to reopen the SMP.",NamedTextColor.YELLOW);
+                send(p,"You'll return automatically after readiness is confirmed; normal SMP admission checks still apply. /"+command+" cancel to stay here.",NamedTextColor.GRAY);
+            }
             for(Seat seat:tickets.values().stream().sorted(Comparator.comparingLong(s->s.ticket.arrivalTime())).toList()){
                 if(seat.ticket.stage()==ReturnTicket.Stage.PENDING||seat.ticket.stage()==ReturnTicket.Stage.ATTEMPTING||started<seat.ticket.arrivalTime())continue;
                 if(seat.ticket.observe(status,started,time)){
@@ -212,6 +300,6 @@ final class MaintenanceWaiting implements AutoCloseable {
     @Override public synchronized void close(){
         closed=true;task.cancel();
         for(Seat seat:tickets.values())seat.hide();
-        tickets.clear();admitted.clear();inFlight.clear();
+        tickets.clear();admitted.clear();inFlight.clear();lookups.clear();cooldown.clear();seen.clear();
     }
 }

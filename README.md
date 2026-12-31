@@ -1,24 +1,26 @@
 # EloadoaCore
 
-Eloadoa's shared network profiles, friends, parties, and read-only integration API. Version **0.1.4** is designed for the existing Velocity 4.4.1 proxy and Paper 1.21.11 Eloadoa backend.
+Eloadoa's shared network profiles, friends, parties, and read-only integration API. Version **0.1.5** is designed for the existing Velocity 4.4.1 proxy and Paper 1.21.11 Eloadoa backend.
 
 ## Download
 
-[Velocity JAR](dist/EloadoaCore-Velocity-0.1.4.jar) • [Paper JAR](dist/EloadoaCore-Paper-0.1.4.jar)
+[Velocity JAR](dist/EloadoaCore-Velocity-0.1.5.jar) • [Paper JAR](dist/EloadoaCore-Paper-0.1.5.jar)
 
-Two different JARs implement one system; install each on the correct server. No external database is needed. The maintenance waiting feature requires both 0.1.4 JARs. Profile, social, market and Discord bridge protocols and persistence are unchanged.
+Two different JARs implement one system; install each on the correct server. No external database is needed. Maintenance waiting requires Velocity 0.1.5 and Paper 0.1.4 or newer; matching builds are provided. Profile, social, market and Discord bridge protocols and persistence are unchanged.
 
 | Server | File | Runtime |
 | --- | --- | --- |
-| Velocity proxy | EloadoaCore-Velocity-0.1.4.jar | Velocity 4.4.1, Java 25 |
-| Eloadoa SMP (same backend as hub) | EloadoaCore-Paper-0.1.4.jar | Paper 1.21.11, Java 21 |
+| Velocity proxy | EloadoaCore-Velocity-0.1.5.jar | Velocity 4.4.1, Java 25 |
+| Eloadoa SMP (same backend as hub) | EloadoaCore-Paper-0.1.5.jar | Paper 1.21.11, Java 21 |
 | Seven Crowns | Nothing for now | Not enabled |
 
-## Maintenance waiting lobby (0.1.4)
+## Maintenance waiting lobby (0.1.5)
 
-Install both matching JARs on **Velocity** and **Eloadoa SMP Paper**. Do not replace or install Core on the verification server or Seven Crowns. Existing EloadoaBridge 0.5.0 and Discord bot 2.10.0 remain compatible. Keep the SMP whitelist enabled, the backend ports private and modern authenticated Velocity forwarding configured. Back up and finish/pause Chunky before restarting.
+Install Core 0.1.5 on **Velocity**. The SMP can retain Paper Core 0.1.4 or upgrade to 0.1.5. Do not install Core on the verification server or Seven Crowns. Existing EloadoaBridge 0.5.0 and Discord bot 2.10.0 still support displaced-player waiting; fresh-arrival waiting additionally requires EloadoaBridge 0.6.0 on both SMP and verify and Discord bot 2.11.0. Keep the SMP whitelist enabled, the backend ports private and modern authenticated Velocity forwarding configured. Back up and finish/pause Chunky before restarting.
 
-The proxy uses the existing Velocity fallback behavior: it does not change any kick result or route. After an established SMP player is kicked by Core's exact maintenance reason, the proxy enrolls that live player session only if it reaches the configured verification lobby. An ordinary disconnect, ban, whitelist/login denial, direct verification join or manual lobby visit is not an automatic-return ticket. The normal Velocity target connection and all Paper admission checks still apply. No permissions or whitelist entries are granted.
+The proxy uses the existing Velocity fallback behavior: it does not change any kick result or route. After an established SMP player is kicked by Core's exact maintenance reason, the proxy enrolls that live player session only if it reaches the configured verification lobby. An ordinary disconnect, ban, whitelist/login denial, direct verification join or manual lobby visit is not by itself an automatic-return ticket. The normal Velocity target connection and all Paper admission checks still apply. No permissions or whitelist entries are granted.
+
+Fresh arrivals: when an authenticated player first lands on verify, the verification bridge checks the player's UUID against the bot's last-known SMP whitelist snapshot. This includes UUIDs added manually by staff, not only Discord-linked applications. A private fresh SMP ping must additionally show LOCKED or UNREACHABLE. OPEN or an unknown readiness marker never enrolls a fresh arrival. Cache membership is not proof of current approval and is not a grant. It expires after 24 hours, and is unavailable before the first signed snapshot, with a disabled whitelist, or after an invalid snapshot. The live SMP still performs normal whitelist, bans and admission checks on return. Existing displaced-player waiting does not depend on the bot. Fresh arrival lookup is also available through /smpwait join while in verify. No new port or secret is required; both existing bridge credentials and exact source IPs must remain configured. See the bot's README for cache configuration and privacy.
 
 Existing Core proxy config files get defaults without needing edits. To customize, see plugins/eloadoacore/config.properties:
 
@@ -34,6 +36,7 @@ On SMP Paper, keep enable-status=true in server.properties and maintenance.adver
 
 While displaced players stay connected to verify, a boss bar and chat show the SMP's state. The existing verification welcome/menu may still appear; players can close it. The proxy pings the private SMP once every 10 seconds while there are waiting sessions, with a five-second timeout. After the first OPEN response it announces readiness; a second successful OPEN response at least 10 seconds later is needed. Transfers are bounded to four per check and four in flight, so busy lobbies may take longer. Each displacement receives at most one automatic connection attempt. If it is denied or fails, use /server eloadoa manually or contact staff; no automatic retry loop.
 
+- /smpwait join: Check last-confirmed membership and SMP outage/readiness while in verify.
 - /smpwait status: Check your waiting state.
 - /smpwait cancel: Opt out of automatic transfer before it starts.
 - /server eloadoa: Existing manual transfer, subject to all normal checks.
@@ -45,7 +48,7 @@ Tickets are tied to the current proxy session, not stored in a player profile. T
 ### Live acceptance checks
 
 1. Confirm both Core builds loaded and Velocity logs Eloadoa maintenance waiting enabled: eloadoa -> verify.
-2. Test with an approved non-OP Java player and an approved Bedrock player. Schedule a short maintenance shutdown only on a backed-up server, then observe their actual fallback. Check the waiting boss bar and /smpwait status. Verify an account that was never admitted is not enrolled.
+2. Test with an approved non-OP Java player and an approved Bedrock player. Schedule a short maintenance shutdown only on a backed-up server, then observe their actual fallback. Check the waiting boss bar and /smpwait status. After a current whitelist snapshot is received, disconnect and join with an approved account while the SMP is stopped. Confirm fresh-arrival waiting. Check that an unlisted account is not enrolled, and an intentionally visiting account on a healthy SMP is not auto-transferred.
 3. Start Paper but **do not reopen**. Wait at least two probes; no player should return while the lock is active. Check the Discord board separately.
 4. Run maintenance off. Test the ready title, fresh confirmation, normal automatic transfer, and boss-bar removal. Verify an initially opted-out player stays in verify and can transfer manually if permitted.
 5. Re-lock between probes; the countdown must reset. Revoke a test account's whitelist access during maintenance and confirm the normal return is rejected, without retries; restore that account only if authorized. Verify ordinary moderation kicks do not enroll users.
@@ -53,7 +56,7 @@ Tickets are tied to the current proxy session, not stored in a player profile. T
 
 ## Scheduled maintenance (0.1.3)
 
-For the original maintenance controls only, Paper Core 0.1.3 works with older Velocity Core 0.1.1/0.1.2. For maintenance waiting, install both 0.1.4 JARs. Do not install this on the verification backend or Seven Crowns. Finish or explicitly pause Chunky, and back up before the first real shutdown.
+For the original maintenance controls only, Paper Core 0.1.3 works with older Velocity Core 0.1.1/0.1.2. For maintenance waiting, install Velocity 0.1.5 and Paper 0.1.4 or newer. Do not install this on the verification backend or Seven Crowns. Finish or explicitly pause Chunky, and back up before the first real shutdown.
 
 | Command | Function |
 | --- | --- |
@@ -100,7 +103,7 @@ This avoids multiple servers writing the same file or needing shared MySQL crede
 
 1. Back up the proxy and Eloadoa Paper servers. Stop them for installation.
 2. Put the Velocity JAR into the proxy's plugins directory. Put the Paper JAR into Eloadoa Paper's plugins directory. **Do not put both JARs on one server.** Leave existing guild and Skript files intact.
-3. Start Velocity. Look for `EloadoaCore 0.1.4 enabled`. It creates `plugins/eloadoacore/config.properties` and stores its data in `plugins/eloadoacore/profiles.properties` once the first player registers.
+3. Start Velocity. Look for `EloadoaCore 0.1.5 enabled`. It creates `plugins/eloadoacore/config.properties` and stores its data in `plugins/eloadoacore/profiles.properties` once the first player registers.
 4. Verify `enabled-servers=eloadoa` matches the exact backend key under `[servers]` in velocity.toml. The default deliberately excludes Seven Crowns.
 5. Start Paper. Look for `EloadoaCore Paper enabled. Waiting for the Velocity Core bridge.` It creates `plugins/EloadoaCore/config.yml`.
 6. Join through Velocity. Wait a few seconds, then run `/profile`, `/networkprofile`, `/friend` and `/party`. Use a second non-OP test account to verify invitations, chat and GUI interactions.

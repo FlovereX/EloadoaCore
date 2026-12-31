@@ -28,6 +28,7 @@ import static dev.eloadoa.core.proxy.CoreStore.require;
 
 public final class EloadoaCoreProxy {
     private static final MinecraftChannelIdentifier CHANNEL=MinecraftChannelIdentifier.from(Wire.CHANNEL);
+    private static final MinecraftChannelIdentifier WAIT_CHANNEL=MinecraftChannelIdentifier.from(WaitWire.CHANNEL);
     private final ProxyServer proxy;
     private final Logger log;
     private final Path folder;
@@ -42,7 +43,7 @@ public final class EloadoaCoreProxy {
     @Inject public EloadoaCoreProxy(ProxyServer proxy,Logger logger,@DataDirectory Path folder){this.proxy=proxy;this.log=logger;this.folder=folder;}
     @Subscribe public void initialize(ProxyInitializeEvent event){
         // Register even if data loading fails so clients cannot pass messages through this channel.
-        proxy.getChannelRegistrar().register(CHANNEL);
+        proxy.getChannelRegistrar().register(CHANNEL,WAIT_CHANNEL);
         try{
             config=CoreConfig.read(folder);
             store=new CoreStore(folder.resolve("profiles.properties"),Clock.systemUTC(),config.friendLimit(),config.xpPerMinute(),config.dailyCap(),e->log.error("Core data save failed",e));
@@ -60,7 +61,7 @@ public final class EloadoaCoreProxy {
         }
         ready=true;
         proxy.getScheduler().buildTask(this,gate::prune).repeat(1,TimeUnit.MINUTES).schedule();
-        log.info("EloadoaCore 0.1.4 enabled: {} profiles; enabled backends {}",store.size(),config.servers());
+        log.info("EloadoaCore 0.1.5 enabled: {} profiles; enabled backends {}",store.size(),config.servers());
     }
     private void register(String name,List<String> aliases){
         var manager=proxy.getCommandManager();
@@ -99,6 +100,14 @@ public final class EloadoaCoreProxy {
         }
     }
     @Subscribe public void message(PluginMessageEvent event){
+        if(WAIT_CHANNEL.equals(event.getIdentifier())){
+            // Consume client and backend traffic on this private channel; only a correlated reply
+            // from the authenticated registered verification connection may affect a waiting ticket.
+            event.setResult(PluginMessageEvent.ForwardResult.handled());
+            if(ready&&waiting!=null&&event.getSource() instanceof ServerConnection connection&&event.getTarget() instanceof Player p)
+                waiting.waitReply(connection,p,event.getData());
+            return;
+        }
         if(!CHANNEL.equals(event.getIdentifier()))return;
         // Consume both directions first. Clients never get to impersonate the proxy or backend.
         event.setResult(PluginMessageEvent.ForwardResult.handled());
