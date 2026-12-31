@@ -1,4 +1,4 @@
-# EloadoaCore Paper v0.1.7 - restart Paper after changes.
+# EloadoaCore Paper v0.1.8 - restart Paper after changes.
 stats:
   enabled: true
   # Keep hub and any creative/admin worlds out of this list.
