@@ -38,6 +38,7 @@ public final class EloadoaCorePaper extends JavaPlugin implements Listener,Plugi
     private boolean guildHook;
     private MarketMenu market;
     private Maintenance maintenance;
+    private SleepManager sleep;
     /** Read-only main-thread snapshot for the optional signed Discord bridge. */
     public String maintenanceStatus(){return maintenance==null?"null":maintenance.snapshot();}
     @Override public void onEnable(){
@@ -61,12 +62,18 @@ public final class EloadoaCorePaper extends JavaPlugin implements Listener,Plugi
         market=new MarketMenu(this,Set.copyOf(getConfig().getStringList("market.survival-worlds")),
                 this::foremanPhase,getConfig().getBoolean("market.enabled",true));
         maintenance=new Maintenance(this);
+        // Sleep is opt-in and Paper-only; never enables on unlisted worlds.
+        Objects.requireNonNull(getCommand("sleepstatus")).setExecutor((sender,command,label,args)->{
+            sender.sendMessage("Eloadoa Sleep is disabled.");return true;
+        });
+        if(getConfig().getBoolean("sleep.enabled",false))sleep=new SleepManager(this);
         getServer().getScheduler().runTaskTimer(this,this::sample,1200L,1200L);
         // Keep cached profile/online friend status fresh for placeholders; no disk writes for reads.
         getServer().getScheduler().runTaskTimer(this,()->Bukkit.getOnlinePlayers().forEach(this::request),60L,900L);
         getLogger().info("EloadoaCore Paper enabled. Waiting for the Velocity Core bridge.");
     }
     @Override public void onDisable(){
+        if(sleep!=null){sleep.close();sleep=null;}
         if(maintenance!=null){maintenance.close();maintenance=null;}
         if(market!=null)market.close();
         for(Player p:Bukkit.getOnlinePlayers())if(p.getOpenInventory().getTopInventory().getHolder() instanceof Menu)p.closeInventory();

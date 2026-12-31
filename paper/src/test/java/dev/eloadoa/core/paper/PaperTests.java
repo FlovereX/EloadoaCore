@@ -43,6 +43,31 @@ public final class PaperTests {
         cache.request(a);cache.clear();yes(cache.cachedProfile(a).isEmpty()&&cache.request(a).isPresent(),"shutdown clears cache");
         market();
         maintenance();
+        // Sleep votes exclude AFK/spectators before counting, round up, and require actual deep sleep.
+        var solo=new SleepVote.Tally(1,1,1,0,1);
+        yes(solo.required(51)==1&&solo.deepQuorum(51),"solo sleep");
+        var empty=new SleepVote.Tally(0,0,0,3,1);
+        yes(!empty.quorum(51)&&empty.required(51)==0,"no active voters cannot skip");
+        yes(new SleepVote.Tally(10,5,5,0,5).required(51)==6,"strict majority rounds up");
+        yes(!new SleepVote.Tally(10,5,5,0,5).quorum(51),"half is insufficient");
+        var majority=new SleepVote.Tally(10,6,6,0,6);
+        yes(majority.deepQuorum(51)&&majority.nativePercentage(51,10)==51,"majority native quorum");
+        var afk=new SleepVote.Tally(2,2,2,8,3);
+        yes(afk.required(51)==2&&afk.nativePercentage(51,10)==20,"AFK exclusion needs adjusted native percentage");
+        yes(!new SleepVote.Tally(2,1,1,8,5).quorum(51),"AFK sleepers do not add votes");
+        var shallow=new SleepVote.Tally(3,2,1,0,2);
+        yes(shallow.quorum(51)&&!shallow.deepQuorum(51),"shallow sleep never arms");
+        SleepVote.Countdown vote=new SleepVote.Countdown();
+        yes(vote.remaining(majority,51,100,10)==100,"countdown starts");
+        yes(!vote.ready(majority,51,100,109),"must wait full countdown");
+        yes(vote.ready(majority,51,100,110),"countdown ready at boundary");
+        yes(!vote.ready(new SleepVote.Tally(11,5,5,0,5),51,100,111),"join or leave invalidates quorum");
+        yes(vote.remaining(majority,51,100,115)==100,"restored quorum starts fresh");
+        yes(!vote.ready(shallow,51,100,215),"countdown cannot bypass deep sleep");
+        yes(vote.ready(majority,51,100,215),"deep quorum allows native sleep");
+        vote.reset();
+        yes(!vote.ready(empty,51,0,220),"zero countdown still requires real sleepers");
+        yes(vote.ready(solo,51,0,225),"zero countdown with real deep sleep");
         System.out.println("PASS: "+checks+" Paper sampler, profile cache, market and maintenance checks.");
     }
     private static void maintenance(){

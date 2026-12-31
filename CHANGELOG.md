@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.6
+- Opt-in Paper-only Eloadoa Sleep: configured survival Overworlds, strict-majority real bed votes, EssentialsX AFK exclusion, countdown and action-bar status.
+- Recheck the deep-sleep quorum before native night skip; respect the daylight cycle and restore the configured vanilla fallback rule when idle or disabled.
+- Add /sleepstatus and /esleep. Velocity 0.1.5 remains compatible; no bridge, protocol, persistence or economy changes.
+
 ## 0.1.5
 - Fresh proxy arrivals in verify may wait during a confirmed outage or maintenance when their authenticated UUID is present in the last-known SMP whitelist cache.
 - Correlated, fixed-length private verification bridge lookup, bounded candidates, and /smpwait join for recovery. No new route, whitelist grant, or bypass.

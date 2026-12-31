@@ -1,18 +1,38 @@
 # EloadoaCore
 
-Eloadoa's shared network profiles, friends, parties, and read-only integration API. Version **0.1.5** is designed for the existing Velocity 4.4.1 proxy and Paper 1.21.11 Eloadoa backend.
+Eloadoa's shared network profiles, friends, parties, and read-only integration API. Version **0.1.6** is designed for the existing Velocity 4.4.1 proxy and Paper 1.21.11 Eloadoa backend.
 
 ## Download
 
-[Velocity JAR](dist/EloadoaCore-Velocity-0.1.5.jar) • [Paper JAR](dist/EloadoaCore-Paper-0.1.5.jar)
+[Velocity JAR](dist/EloadoaCore-Velocity-0.1.5.jar) • [Paper JAR](dist/EloadoaCore-Paper-0.1.6.jar)
 
 Two different JARs implement one system; install each on the correct server. No external database is needed. Maintenance waiting requires Velocity 0.1.5 and Paper 0.1.4 or newer; matching builds are provided. Profile, social, market and Discord bridge protocols and persistence are unchanged.
 
 | Server | File | Runtime |
 | --- | --- | --- |
 | Velocity proxy | EloadoaCore-Velocity-0.1.5.jar | Velocity 4.4.1, Java 25 |
-| Eloadoa SMP (same backend as hub) | EloadoaCore-Paper-0.1.5.jar | Paper 1.21.11, Java 21 |
+| Eloadoa SMP (same backend as hub) | EloadoaCore-Paper-0.1.6.jar | Paper 1.21.11, Java 21 |
 | Seven Crowns | Nothing for now | Not enabled |
+
+## Eloadoa Sleep (Paper 0.1.6)
+Update **only the SMP Paper JAR** for this feature. Velocity 0.1.5 and the existing EloadoaBridge/Discord bot remain compatible. In `plugins/EloadoaCore/config.yml` add or edit:
+
+```yaml
+sleep:
+  enabled: true
+  worlds: [world]
+  percentage: 51
+  exclude-afk: true
+  countdown-seconds: 5
+  action-bar: true
+```
+
+- Configured normal-world names only; hub, Nether, End, verification and Seven Crowns are excluded by the default configuration.
+- The quorum rounds up (51% of 10 active players requires six). Spectators, dead players and EssentialsX-confirmed AFK players do not count, including AFK players in beds. If AFK data cannot be read, include the player rather than silently reducing the quorum.
+- Progress and countdown appear in the action bar only while a bed is occupied. `/sleepstatus` (alias `/esleep`) reports counts; no permission to change time is granted.
+- The quorum must persist through the countdown and enough voters must be deeply asleep. A loss of quorum resets the countdown. Only a valid native NIGHT_SKIP may advance time; ordinary staff time commands are unaffected, and the daylight-cycle gamerule is respected.
+- The plugin owns the selected world's sleeping-percentage rule while enabled: configured percentage when idle, 101 while a vote is pending, and a briefly adjusted native quorum only when ready. It restores the configured percentage during normal disable, world unload and on startup. If the plugin is removed after a hard crash, manually restore the sleeping percentage with `/minecraft:gamerule minecraft:players_sleeping_percentage 51`. Do not run another sleep/night skip plugin in the same world.
+- Test solo, multiple players, AFK via EssentialsX, wake-up during countdown, hub isolation and a restart before relying on it in beta.
 
 ## Maintenance waiting lobby (0.1.5)
 
@@ -220,7 +240,7 @@ Back up the proxy's `plugins/eloadoacore/` directory while stopped. Profiles and
 
 ## Build
 
-Use JDK 25 and Maven 3.9+ at the repository root: `mvn clean package`. Both modules target Java 21 bytecode; Velocity 4.4.1 itself requires Java 25. Maven shades only Core's common module; no Paper or Velocity API classes are bundled. The build's test phase runs the standalone proxy and Paper harnesses. Artifacts: `proxy/target/EloadoaCore-Velocity-0.1.2.jar` and `paper/target/EloadoaCore-Paper-0.1.2.jar`.
+Use JDK 25 and Maven 3.9+ at the repository root: `mvn clean package`. Both modules target Java 21 bytecode; Velocity 4.4.1 itself requires Java 25. Maven shades only Core's common module; no Paper or Velocity API classes are bundled. The build's test phase runs the standalone proxy and Paper harnesses. Artifacts: `proxy/target/EloadoaCore-Velocity-0.1.6.jar` and `paper/target/EloadoaCore-Paper-0.1.6.jar`.
 
 Delivered binaries were compiled with Eclipse ECJ 3.44.0 against the exact Velocity 4.4.1 API, Paper 1.21.11 API and PlaceholderAPI 2.11.6. **190 standalone checks passed** (167 proxy/data/social/protocol, 23 Paper/cache/sampler). The published JARs are checked for correct descriptors and Java 21 class versions. Live server startup, real GUI interaction, actual cross-server transfer and integrated plugin behavior still need deployment verification. Maven packaging itself was not run in the build environment.
 

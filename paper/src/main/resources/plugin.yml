@@ -1,5 +1,5 @@
 name: EloadoaCore
-version: 0.1.5
+version: 0.1.6
 main: dev.eloadoa.core.paper.EloadoaCorePaper
 api-version: '1.21.11'
 description: Eloadoa network profile dashboard and gameplay telemetry.
@@ -24,7 +24,15 @@ commands:
     description: Pause or restore normal SMP admissions.
     permission: eloadoa.core.maintenance.admin
     usage: /maintenance <on|off|status>
+  sleepstatus:
+    description: View the current survival sleep vote.
+    aliases: [esleep]
+    permission: eloadoa.core.sleep
+    usage: /sleepstatus
 permissions:
+  eloadoa.core.sleep:
+    description: View the sleep vote status.
+    default: true
   eloadoa.core.use:
     description: Access the core dashboard and network commands.
     default: true
