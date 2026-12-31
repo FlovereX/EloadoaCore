@@ -1,6 +1,8 @@
 package dev.eloadoa.core.paper;
 
 import net.kyori.adventure.text.Component;
+import com.destroystokyo.paper.event.server.PaperServerListPingEvent;
+import dev.eloadoa.core.protocol.MaintenanceSignal;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.title.Title;
 import org.bukkit.*;
@@ -9,6 +11,7 @@ import org.bukkit.command.*;
 import org.bukkit.entity.Player;
 import org.bukkit.event.*;
 import org.bukkit.event.player.*;
+import org.bukkit.event.server.ServerLoadEvent;
 import org.bukkit.scheduler.BukkitTask;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -23,10 +26,12 @@ final class Maintenance implements Listener,TabExecutor {
     private final Path file;
     private final BossBar bar;
     private final BukkitTask task;
-    private boolean locked, stopping;
+    private volatile boolean locked, stopping;
+    private final boolean advertiseWaiting;
+    private volatile boolean active=true,serverReady;
     private ShutdownPlan plan;
     Maintenance(EloadoaCorePaper plugin){
-        this.plugin=plugin;file=plugin.getDataFolder().toPath().resolve("maintenance-state.txt");
+        this.plugin=plugin;advertiseWaiting=plugin.getConfig().getBoolean("maintenance.advertise-wait-state",true);file=plugin.getDataFolder().toPath().resolve("maintenance-state.txt");
         try{locked=MaintenanceLock.read(file);}
         catch(IOException|RuntimeException e){locked=true;plugin.getLogger().log(Level.SEVERE,"Maintenance state unreadable; locking admissions. Use maintenance off to repair.",e);}
         bar=Bukkit.createBossBar("Eloadoa SMP | Maintenance",BarColor.YELLOW,BarStyle.SOLID);
@@ -39,7 +44,7 @@ final class Maintenance implements Listener,TabExecutor {
         if(locked)plugin.getLogger().info("Maintenance lock active. Run maintenance off when ready to admit players.");
     }
     private static long now(){return System.nanoTime()/1_000_000L;}
-    private static Component reason(){return Component.text("Eloadoa SMP is under maintenance. Please check Discord for updates.",NamedTextColor.GOLD);}
+    private static Component reason(){return Component.text(MaintenanceSignal.KICK_REASON,NamedTextColor.GOLD);}
     private boolean persist(boolean value,CommandSender sender){
         try{MaintenanceLock.write(file,value);locked=value;return true;}
         catch(IOException|RuntimeException e){sender.sendMessage("Maintenance state could not be saved. No change applied.");plugin.getLogger().log(Level.SEVERE,"Could not save maintenance lock",e);return false;}
@@ -55,6 +60,12 @@ final class Maintenance implements Listener,TabExecutor {
         bar.setVisible(true);
     }
     private void clearBar(){bar.setVisible(false);bar.removeAll();}
+    @EventHandler public void loaded(ServerLoadEvent event){serverReady=true;}
+    /** Status pings may run asynchronously: only immutable/volatile data is read. */
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
+    public void backendStatus(PaperServerListPingEvent event){
+        if(advertiseWaiting)event.setVersion(MaintenanceSignal.advertise(event.getVersion(),active&&serverReady&&!locked&&!stopping));
+    }
     @EventHandler(priority=EventPriority.HIGHEST)
     public void admission(PlayerLoginEvent event){
         // Never turn an existing whitelist, ban or other denial into an allow.
@@ -135,5 +146,5 @@ final class Maintenance implements Listener,TabExecutor {
     String snapshot(){
         return "{\"mode\":\""+(plan!=null?"countdown":locked?"locked":"open")+"\",\"deadline\":"+(plan!=null?plan.deadlineMs:0)+"}";
     }
-    void close(){task.cancel();clearBar();}
+    void close(){active=false;task.cancel();clearBar();}
 }

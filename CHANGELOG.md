@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4
+- Session-scoped maintenance waiting lobby for established SMP players redirected by existing Velocity fallback. Explicit kick reason and prior SMP admission required.
+- Private backend readiness status marker, ten-second checks and confirmation, waiting boss bar and ready title, bounded one-shot return, opt-out, and normal server admission enforcement.
+- No changes to Discord bridge, whitelist, verification backend, profile data or Core plugin messaging.
+- Requires both updated Core JARs for automatic waiting return.
+
 ## 0.1.3
 - Paper-only scheduled shutdown and persistent maintenance admission lock, with countdown boss bar, chat, titles and sounds.
 - Cancel restores the previous lock; ordinary admission checks and whitelist remain unchanged.

@@ -1,4 +1,4 @@
-# EloadoaCore Paper v0.1.3 - restart Paper after changes.
+# EloadoaCore Paper v0.1.4 - restart Paper after changes.
 stats:
   enabled: true
   # Keep hub and any creative/admin worlds out of this list.
@@ -16,3 +16,7 @@ market:
     - world
     - world_nether
     - world_the_end
+maintenance:
+  # Read-only marker on direct backend status pings. Keep backend status enabled
+  # and Velocity version ping passthrough disabled. No player data or new port.
+  advertise-wait-state: true

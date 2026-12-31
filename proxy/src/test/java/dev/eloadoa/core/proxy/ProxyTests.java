@@ -2,6 +2,10 @@ package dev.eloadoa.core.proxy;
 
 import dev.eloadoa.core.api.*;
 import dev.eloadoa.core.protocol.Wire;
+import dev.eloadoa.core.protocol.MaintenanceSignal;
+import dev.eloadoa.core.protocol.MaintenanceSignal.Status;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import java.io.*;
 import java.nio.file.*;
 import java.time.*;
@@ -21,7 +25,64 @@ public final class ProxyTests {
     private static void deny(Runnable r,String label){try{r.run();throw new AssertionError("Expected denial: "+label);}catch(CoreStore.Denied e){checks++;}}
     private interface Checked {void run()throws Exception;}
     private static void invalid(Checked r,String label)throws Exception{try{r.run();throw new AssertionError("Expected rejection: "+label);}catch(IOException|IllegalArgumentException e){checks++;}}
+    private static void waiting()throws Exception{
+        String open=MaintenanceSignal.advertise("Paper 1.21.11",true);
+        String locked=MaintenanceSignal.advertise("Paper 1.21.11",false);
+        yes(MaintenanceSignal.parse(open)==Status.OPEN,"explicit open marker");
+        yes(MaintenanceSignal.parse(locked)==Status.LOCKED,"explicit locked marker");
+        yes(MaintenanceSignal.advertise(open,false).equals(locked),"marker replaced, not accumulated");
+        for(String invalid:new String[]{null,"Paper 1.21.11","OPEN",open+" suffix","Paper [EloadCoreWait/2:OPEN]",locked+MaintenanceSignal.OPEN})
+            yes(MaintenanceSignal.parse(invalid)==Status.UNKNOWN,"unknown/conflicting status fails closed");
+        String reason=MaintenanceSignal.KICK_REASON;
+        yes(MaintenanceKick.maintenanceReason(Component.text(reason,NamedTextColor.GOLD)),"exact backend reason");
+        yes(MaintenanceKick.maintenanceReason(Component.empty().append(Component.text(reason.substring(0,12))).append(Component.text(reason.substring(12)))),"serialized split text");
+        yes(!MaintenanceKick.maintenanceReason(Component.text("Banned")),"moderation kick never qualifies");
+        yes(!MaintenanceKick.maintenanceReason(Component.text(reason+" extra")),"lookalike reason never qualifies");
+        yes(!MaintenanceKick.maintenanceReason(Component.translatable(reason)),"not a literal reason");
+        Component maintenanceReason=Component.text(reason);
+        yes(MaintenanceKick.eligible(true,true,true,true,maintenanceReason),"only established admitted SMP player qualifies");
+        yes(!MaintenanceKick.eligible(false,true,true,true,maintenanceReason),"wrong backend cannot create ticket");
+        yes(!MaintenanceKick.eligible(true,false,true,true,maintenanceReason),"login denial never qualifies");
+        yes(!MaintenanceKick.eligible(true,true,false,true,maintenanceReason),"unapproved or never-admitted lobby player cannot qualify");
+        yes(!MaintenanceKick.eligible(true,true,true,false,maintenanceReason),"explicit transfer permission denial respected");
+        yes(!MaintenanceKick.eligible(true,true,true,true,null),"ordinary disconnect does not create ticket");
+        yes(!MaintenanceKick.eligible(true,true,true,true,Component.text("Kicked by staff")),"moderation kick cannot create ticket");
+        var pending=new ReturnTicket(0);
+        yes(!pending.observe(Status.OPEN,0,10000)&&!pending.attempt(10000),"no lobby arrival, no return");
+        yes(pending.expired(ReturnTicket.ARRIVE_TIMEOUT)&&!pending.arrive(ReturnTicket.ARRIVE_TIMEOUT),"expired displacement discarded");
+        var t=new ReturnTicket(0);
+        yes(t.arrive(1000)&&t.stage()==ReturnTicket.Stage.WAITING,"arrived on lobby");
+        yes(!t.arrive(1001),"no second arrival");
+        yes(!t.observe(Status.OPEN,999,2000),"probe before arrival cannot qualify");
+        yes(!t.observe(Status.UNKNOWN,2000,2000)&&!t.attempt(2000),"old backend status cannot return");
+        yes(!t.observe(Status.UNREACHABLE,3000,3000)&&!t.attempt(3000),"offline never returns");
+        yes(!t.observe(Status.LOCKED,4000,4000)&&!t.attempt(4000),"explicit lock never returns");
+        yes(t.observe(Status.OPEN,5000,5000)&&t.stage()==ReturnTicket.Stage.CONFIRMING,"first open announces countdown");
+        yes(!t.attempt(5000),"first open no transfer");
+        yes(!t.observe(Status.OPEN,6000,14999)&&!t.attempt(14999),"wait full warning period");
+        yes(!t.observe(Status.LOCKED,15000,15000)&&t.stage()==ReturnTicket.Stage.WAITING,"relock cancels readiness");
+        yes(t.observe(Status.OPEN,25000,25000),"new confirmation after relock");
+        yes(!t.observe(Status.OPEN,35000,35000)&&t.stage()==ReturnTicket.Stage.READY,"second open after countdown");
+        yes(t.attempt(35000)&&t.stage()==ReturnTicket.Stage.ATTEMPTING,"one normal connection attempt");
+        yes(!t.attempt(35001)&&!t.observe(Status.OPEN,45000,45000),"no retries or duplicate attempts");
+        yes(t.expired(65000),"hung connection expires");
+        var longWait=new ReturnTicket(0);yes(longWait.arrive(0)&&longWait.expired(ReturnTicket.WAIT_TIMEOUT),"bounded queue lifetime");
+        Path configDir=Files.createTempDirectory("eloadoa-wait-config");
+        try{
+            var file=configDir.resolve("config.properties");
+            Files.writeString(file,"enabled-servers=eloadoa\n");
+            CoreConfig config=CoreConfig.read(configDir);
+            yes(config.waitingEnabled()&&config.waitingSmp().equals("eloadoa")&&config.waitingLobby().equals("verify"),"existing config gets compatible defaults");
+            Files.writeString(file,"maintenance-wait.enabled=false\n");
+            yes(!CoreConfig.read(configDir).waitingEnabled(),"explicit waiting opt-out");
+            Files.writeString(file,"maintenance-wait.smp=verify\nmaintenance-wait.lobby=verify\n");
+            invalid(()->CoreConfig.read(configDir),"same backend not an eligible fallback");
+            Files.writeString(file,"maintenance-wait.enabled=maybe\n");
+            invalid(()->CoreConfig.read(configDir),"invalid boolean rejected");
+        }finally{Files.deleteIfExists(configDir.resolve("config.properties"));Files.deleteIfExists(configDir);}
+    }
     public static void main(String[] args)throws Exception{
+        waiting();
         for(int i=1;i<=Progression.MAX_LEVEL;i++){
             yes(Progression.level(Progression.threshold(i))==i,"level threshold "+i);
             if(i>1)yes(Progression.level(Progression.threshold(i)-1)==i-1,"prior level "+i);
@@ -157,6 +218,6 @@ public final class ProxyTests {
         for(int i=0;i<7;i++)members.add(new NetworkProfile.PartyMember(UUID.randomUUID(),longName,false));
         var full=new NetworkProfile(a,longName,0,0,0,0,0,0,0,10,true,contacts,members);
         yes(Wire.readResponse(Wire.response(new Wire.Response(nonce,full))).profile().equals(full),"maximum bounded Floodgate roster fits wire");
-        System.out.println("PASS: "+checks+" proxy, storage, social, protocol and progression checks.");
+        System.out.println("PASS: "+checks+" proxy, storage, social, protocol, progression and waiting checks.");
     }
 }

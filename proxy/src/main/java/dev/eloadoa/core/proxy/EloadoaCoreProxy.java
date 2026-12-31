@@ -6,6 +6,7 @@ import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.event.connection.PluginMessageEvent;
 import com.velocitypowered.api.event.player.ServerPostConnectEvent;
+import com.velocitypowered.api.event.player.KickedFromServerEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
 import com.velocitypowered.api.permission.Tristate;
@@ -37,6 +38,7 @@ public final class EloadoaCoreProxy {
     private CoreStore store;
     private SocialService social;
     private volatile boolean ready;
+    private volatile MaintenanceWaiting waiting;
     @Inject public EloadoaCoreProxy(ProxyServer proxy,Logger logger,@DataDirectory Path folder){this.proxy=proxy;this.log=logger;this.folder=folder;}
     @Subscribe public void initialize(ProxyInitializeEvent event){
         // Register even if data loading fails so clients cannot pass messages through this channel.
@@ -48,9 +50,17 @@ public final class EloadoaCoreProxy {
         }catch(IOException|RuntimeException e){log.error("EloadoaCore could not initialize; existing data left intact",e);return;}
         register("friend",List.of("friends","efriend"));register("party",List.of("eparty"));
         register("pchat",List.of("partychat"));register("networkprofile",List.of("nprofile"));
+        if(config.waitingEnabled()){
+            var smp=proxy.getServer(config.waitingSmp());
+            var lobby=proxy.getServer(config.waitingLobby());
+            if(smp.isPresent()&&lobby.isPresent()&&!smp.get().equals(lobby.get())&&config.allowed(smp.get().getServerInfo().getName())){
+                try{waiting=new MaintenanceWaiting(proxy,this,log,smp.get(),lobby.get());}
+                catch(RuntimeException e){log.warn("Maintenance waiting unavailable; existing server routing unchanged.",e);}
+            }else log.warn("Maintenance waiting disabled: check maintenance-wait.smp/lobby and enabled-servers in config.properties.");
+        }
         ready=true;
         proxy.getScheduler().buildTask(this,gate::prune).repeat(1,TimeUnit.MINUTES).schedule();
-        log.info("EloadoaCore 0.1.3 enabled: {} profiles; enabled backends {}",store.size(),config.servers());
+        log.info("EloadoaCore 0.1.4 enabled: {} profiles; enabled backends {}",store.size(),config.servers());
     }
     private void register(String name,List<String> aliases){
         var manager=proxy.getCommandManager();
@@ -60,7 +70,8 @@ public final class EloadoaCoreProxy {
         String canonical=name.startsWith("ec")?name.substring(2):name;
         manager.register(manager.metaBuilder(name).aliases(available.toArray(String[]::new)).plugin(this).build(),new CoreCommand(canonical));
     }
-    @Subscribe public void shutdown(ProxyShutdownEvent event){synchronized(lock){ready=false;}}
+    @Subscribe public void shutdown(ProxyShutdownEvent event){synchronized(lock){ready=false;}if(waiting!=null)waiting.close();}
+    @Subscribe public void kicked(KickedFromServerEvent event){if(ready&&waiting!=null)waiting.kicked(event);}
     private boolean onAllowed(Player p){return ready&&p.getCurrentServer().map(s->config.allowed(s.getServerInfo().getName())).orElse(false);}
     private boolean canUse(Player p){return onAllowed(p)&&p.getPermissionValue("eloadoa.core.use")!=Tristate.FALSE;}
     private boolean online(UUID id){return proxy.getPlayer(id).filter(this::canUse).isPresent();}
@@ -68,6 +79,7 @@ public final class EloadoaCoreProxy {
     private void ensure(Player p){require(ready,"Network Core is unavailable.");require(canUse(p),"Core is unavailable on this server or you do not have access.");store.register(id(p),p.getUsername());}
     @Subscribe public void connected(ServerPostConnectEvent event){
         if(!ready)return;
+        if(waiting!=null)waiting.connected(event.getPlayer());
         synchronized(lock){
             if(!ready)return;
             Player p=event.getPlayer();
@@ -79,6 +91,7 @@ public final class EloadoaCoreProxy {
     }
     @Subscribe public void disconnected(DisconnectEvent event){
         if(!ready)return;
+        if(waiting!=null)waiting.disconnected(event.getPlayer());
         synchronized(lock){
             if(!ready)return;
             UUID id=id(event.getPlayer());social.disconnected(id);mutations.remove(id);chatTimes.remove(id);
