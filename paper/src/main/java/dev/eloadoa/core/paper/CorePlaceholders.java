@@ -15,7 +15,7 @@ final class CorePlaceholders extends PlaceholderExpansion {
     }
     @Override public String getIdentifier(){return "eloadoacore";}
     @Override public String getAuthor(){return "Eloadoa Network";}
-    @Override public String getVersion(){return "0.1.1";}
+    @Override public String getVersion(){return "0.1.2";}
     @Override public boolean persist(){return true;}
     @Override public String onRequest(OfflinePlayer player,String params){return value(player==null?null:api.cachedProfile(player.getUniqueId()).orElse(null),params);}
     static String value(NetworkProfile p,String key){

@@ -36,6 +36,7 @@ public final class EloadoaCorePaper extends JavaPlugin implements Listener,Plugi
     private Runnable unregisterPlaceholders;
     private ForemanContext foreman;
     private boolean guildHook;
+    private MarketMenu market;
     @Override public void onEnable(){
         saveDefaultConfig();getConfig().options().copyDefaults(true);saveConfig();
         survivalWorlds=Set.copyOf(getConfig().getStringList("stats.survival-worlds"));
@@ -54,12 +55,15 @@ public final class EloadoaCorePaper extends JavaPlugin implements Listener,Plugi
             try{foreman=new ForemanContext(Objects.requireNonNull(getServer().getPluginManager().getPlugin("Skript")));}
             catch(RuntimeException|ReflectiveOperationException|LinkageError e){getLogger().log(Level.WARNING,"Optional Foreman display unavailable",e);}
         }
+        market=new MarketMenu(this,Set.copyOf(getConfig().getStringList("market.survival-worlds")),
+                this::foremanPhase,getConfig().getBoolean("market.enabled",true));
         getServer().getScheduler().runTaskTimer(this,this::sample,1200L,1200L);
         // Keep cached profile/online friend status fresh for placeholders; no disk writes for reads.
         getServer().getScheduler().runTaskTimer(this,()->Bukkit.getOnlinePlayers().forEach(this::request),60L,900L);
         getLogger().info("EloadoaCore Paper enabled. Waiting for the Velocity Core bridge.");
     }
     @Override public void onDisable(){
+        if(market!=null)market.close();
         for(Player p:Bukkit.getOnlinePlayers())if(p.getOpenInventory().getTopInventory().getHolder() instanceof Menu)p.closeInventory();
         if(unregisterPlaceholders!=null)unregisterPlaceholders.run();
         getServer().getServicesManager().unregisterAll(this);
@@ -189,6 +193,7 @@ public final class EloadoaCorePaper extends JavaPlugin implements Listener,Plugi
         String guild=guild(p);if(guild!=null)put(m,29,Material.SHIELD,"Guild",PURPLE,u->prompt(u,"Use /guild to open your guild dashboard."),guild.isEmpty()?"Not in a guild":guild);
         Long materials=foreman(p);if(materials!=null)put(m,31,Material.BRICKS,"Community Foreman",NamedTextColor.GREEN,u->prompt(u,"Use /project to view the community project."),materials+" materials donated","Read-only personal contribution.");
         put(m,33,Material.BOOK,"Network member",GOLD,null,"Joined: "+DATE.format(Instant.ofEpochMilli(v.joinedAt())),"XP earned through active survival play.","Daily cap resets at midnight Eastern.");
+        if(market!=null&&getConfig().getBoolean("market.enabled",true)&&p.hasPermission("eloadoa.core.market"))put(m,38,Material.GOLD_INGOT,"Market",GOLD,u->market.open(u,0),"Server buyback prices and player trades.");
         put(m,45,Material.ARROW,"Refresh",GOLD,u->openProfile(u,true));put(m,49,Material.PAPER,"Commands",PURPLE,u->prompt(u,"/friend help • /party help • /networkprofile <name>"));
         put(m,53,Material.BARRIER,"Close",NamedTextColor.RED,Player::closeInventory);
         p.openInventory(m.inventory);if(refresh)request(p);
@@ -196,6 +201,10 @@ public final class EloadoaCorePaper extends JavaPlugin implements Listener,Plugi
     private String guild(Player p){
         if(!guildHook)return null;
         try{return GuildContext.guild(p);}catch(RuntimeException|LinkageError e){guildHook=false;getLogger().log(Level.WARNING,"Optional guild display disabled",e);return null;}
+    }
+    private int foremanPhase(){
+        if(foreman==null)return -1;
+        try{return foreman.phase();}catch(ReflectiveOperationException|RuntimeException|LinkageError e){return -1;}
     }
     private Long foreman(Player p){
         if(foreman==null)return null;

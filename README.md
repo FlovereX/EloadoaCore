@@ -1,18 +1,36 @@
 # EloadoaCore
 
-Eloadoa's shared network profiles, friends, parties, and read-only integration API. Version **0.1.1** is designed for the existing Velocity 4.4.1 proxy and Paper 1.21.11 Eloadoa backend.
+Eloadoa's shared network profiles, friends, parties, and read-only integration API. Version **0.1.2** is designed for the existing Velocity 4.4.1 proxy and Paper 1.21.11 Eloadoa backend.
 
 ## Download
 
-[Latest GitHub release](https://github.com/FlovereX/EloadoaCore/releases/latest) • [Velocity JAR](dist/EloadoaCore-Velocity-0.1.1.jar) • [Paper JAR](dist/EloadoaCore-Paper-0.1.1.jar)
+[Velocity JAR](dist/EloadoaCore-Velocity-0.1.2.jar) • [Paper JAR](dist/EloadoaCore-Paper-0.1.2.jar)
 
-Two different JARs implement one system; install each on the correct server. No external database is needed.
+Two different JARs implement one system; install each on the correct server. No external database is needed. Existing deployments can install only the 0.1.2 Paper JAR while keeping the 0.1.1 Velocity JAR: the protocol and persistence are unchanged.
 
 | Server | File | Runtime |
 | --- | --- | --- |
-| Velocity proxy | EloadoaCore-Velocity-0.1.1.jar | Velocity 4.4.1, Java 25 |
-| Eloadoa SMP (same backend as hub) | EloadoaCore-Paper-0.1.1.jar | Paper 1.21.11, Java 21 |
+| Velocity proxy | EloadoaCore-Velocity-0.1.2.jar | Velocity 4.4.1, Java 25 |
+| Eloadoa SMP (same backend as hub) | EloadoaCore-Paper-0.1.2.jar | Paper 1.21.11, Java 21 |
 | Seven Crowns | Nothing for now | Not enabled |
+
+## Market directory (0.1.2)
+
+Paper-only feature. Replace the old Paper JAR after maintenance/pregeneration completes; preserve the configuration and existing data. No proxy change is required if Velocity already runs 0.1.1. For fresh installs the matching 0.1.2 proxy build is also provided.
+
+- `/market` and `/sellprices` open the same read-only directory; the profile includes a Market shortcut. Price entries use the real Minecraft materials and include base unit and full-stack prices, including zero-value entries (EssentialsX allows selling these for no money). Unpriced materials are absent.
+- The directory uses EssentialsX 2.22.1's loaded `Worth.getPrice(IEssentials, ItemStack)` and settings methods, not estimates or another price list. Prices are shared across viewers with a 15-second minimum interval between scans; scans use bounded main-thread batches. Refresh/page navigation requests the latest eligible snapshot. The menu reports unavailable on failure, rather than showing stale or invented prices. An open page is a snapshot, not a live transaction quote.
+- Normal item prices are displayed before any player-specific EssentialsX sell multipliers. EssentialsX controls actual sales, named items, stack rules, currency, permissions, and payouts. Use `/worth hand` for the held item and `/sell hand` when permitted. Core never executes a sell, pays money or transfers items.
+- The hub is view-only. Selling guidance checks the configured survival worlds, survival mode and existing Essentials selling permissions. QuickShop instructions only describe player-operated shops. The Auction House button checks phase 5 is built, survival eligibility, installed plugin and `auctionhouse.ah` before running the existing command **as the player**. If Foreman data is unknown, the button remains unavailable. It never changes phases or permissions.
+- Enable the optional read-only Essentials worth command through LuckPerms if desired: `lp group default permission set essentials.worth true`.
+- Optional existing Skript guide: [updated guide script](integrations/eloadoa-guide.sk). This is the version we previously prepared for the shared hub. If your live guide has changed, merge only the following into the existing inventory click handler **after closing the player's inventory**, before the other slot actions:
+  ```skript
+    if {_slot} is 16:
+        make player execute command "market"
+        stop
+  ```
+  Change slot 16's name/lore to Market if desired. After installing the new Paper JAR, reload only your guide script with `/sk reload eloadoa-guide`. Do not install a second guide with a duplicate command; keep the original script backed up.
+- Ensure normal and hub players can open the directory, the four launch prices match `/worth`, protected inventory clicks/drag/hotbar movement cannot take display items, /sell restrictions remain intact, and locked Auction House stays locked. Change a test worth price on a staging server, wait 15 seconds and refresh. Restore that test price afterward. Verify shop instructions, paging, and unavailable Essentials behavior on staging. A build and standalone tests do not substitute for in-game Paper/EssentialsX/Floodgate validation.
 
 ## Architecture
 
@@ -24,14 +42,14 @@ This avoids multiple servers writing the same file or needing shared MySQL crede
 
 1. Back up the proxy and Eloadoa Paper servers. Stop them for installation.
 2. Put the Velocity JAR into the proxy's plugins directory. Put the Paper JAR into Eloadoa Paper's plugins directory. **Do not put both JARs on one server.** Leave existing guild and Skript files intact.
-3. Start Velocity. Look for `EloadoaCore 0.1.1 enabled`. It creates `plugins/eloadoacore/config.properties` and stores its data in `plugins/eloadoacore/profiles.properties` once the first player registers.
+3. Start Velocity. Look for `EloadoaCore 0.1.2 enabled`. It creates `plugins/eloadoacore/config.properties` and stores its data in `plugins/eloadoacore/profiles.properties` once the first player registers.
 4. Verify `enabled-servers=eloadoa` matches the exact backend key under `[servers]` in velocity.toml. The default deliberately excludes Seven Crowns.
 5. Start Paper. Look for `EloadoaCore Paper enabled. Waiting for the Velocity Core bridge.` It creates `plugins/EloadoaCore/config.yml`.
 6. Join through Velocity. Wait a few seconds, then run `/profile`, `/networkprofile`, `/friend` and `/party`. Use a second non-OP test account to verify invitations, chat and GUI interactions.
 
 **Require trusted backend connections.** Keep Velocity online authentication and modern forwarding securely configured; backend servers must not be reachable directly by ordinary players. The proxy consumes its dedicated `eloadoa:core` plugin messaging channel in both directions and accepts reports only from the enabled server on the player's current connection. Never expose offline-mode backends, install untrusted plugins on enabled servers, or treat the Paper snapshot as an authorization source. Plugin messages are best-effort; there is no durable cross-server event queue, and a disconnected backend cannot report stats. See [PaperMC's plugin messaging security guidance](https://docs.papermc.io/velocity/dev/plugin-messaging/).
 
-If the GUI shows "Profile unavailable", verify both JARs, matching versions, the proxy backend allowlist, forwarding and the join route. Core intentionally does not fabricate a fallback profile or create competing local files. For Paper command conflicts, try `/eloadoacore:profile` or `/eprofile`. Velocity Core falls back to `/ecfriend`, `/ecparty`, `/ecpchat`, or `/ecnetworkprofile` if the primary command is already registered; aliases are registered only if available.
+If the GUI shows "Profile unavailable", verify both JARs, compatible versions, the proxy backend allowlist, forwarding and the join route. Core intentionally does not fabricate a fallback profile or create competing local files. For Paper command conflicts, try `/eloadoacore:profile` or `/eprofile`. Velocity Core falls back to `/ecfriend`, `/ecparty`, `/ecpchat`, or `/ecnetworkprofile` if the primary command is already registered; aliases are registered only if available.
 
 ## Features
 
@@ -40,7 +58,7 @@ If the GUI shows "Profile unavailable", verify both JARs, matching versions, the
 - 50 network levels. Eligible survival activity gives 10 network XP per sampled active minute by default, globally capped at 1,200 XP per player per Eastern calendar day. Active minutes still accumulate after the XP cap. Maximum XP 240,100. XP never grants gameplay, economy or combat advantages.
 - UUID-based mutual friendships, incoming-request privacy toggle, requests with a five-minute expiry, online presence for enabled backends.
 - Leader-managed parties of up to eight, invitations, private party chat, leadership transfer, voluntary rally/follow to another enabled backend. Movement between worlds on the same Paper server is not a proxy transfer.
-- Persisted profile data, atomic file writes, bounded/versioned protocol, nonce matching and short replay window. Paper soft-depends on PlaceholderAPI, EloadoaGuilds and Skript but operates without any of them.
+- Persisted profile data, atomic file writes, bounded/versioned protocol, nonce matching and short replay window. Paper soft-depends on PlaceholderAPI, EloadoaGuilds, Skript and EssentialsX but operates without any of them. The market cannot display prices without EssentialsX.
 - Read-only Bukkit service interface for future EloadoaHub, EloadoaQuests and other modules.
 
 ### Player commands
@@ -48,6 +66,7 @@ If the GUI shows "Profile unavailable", verify both JARs, matching versions, the
 | Command | Description |
 | --- | --- |
 | /profile | Open personal dashboard (Paper) |
+| /market, /sellprices | Browse base server buyback prices and trading guidance (Paper) |
 | /networkprofile [player] | Public summary; self includes daily XP (Velocity) |
 | /friend add <online player> | Send a friend request |
 | /friend requests | View incoming requests |
@@ -91,12 +110,16 @@ stats:
     - world_the_end
 integrations:
   foreman: true
+market:
+  enabled: true
+  survival-worlds: [world, world_nether, world_the_end]
 ```
 
 Only survival players in listed worlds accrue active minutes; creative, flying, dead, hub, offline and idle players do not. The one-minute sampler requires movement between blocks or a qualifying break/place/interact action in each interval. It is a heuristic, not a substitute for anti-cheat. World changes, teleports, disconnects and missed/long scheduler intervals reset the sample. First sample is only a baseline, so the first credited minute may take about two minutes after login. Survival combat statistics are informational, not rewards or proof of anti-cheat enforcement.
 
 Proxy permissions default to allow unless explicitly denied by its permission provider. Paper nodes default to true. Configure LuckPerms on the relevant platform(s); changes on Paper alone do not govern proxy commands.
 - `eloadoa.core.use`: use Core.
+- `eloadoa.core.market`: view the informational Market directory (Paper, default true). Does not grant selling or Auction House access.
 - `eloadoa.core.earn`: eligible gameplay reports; must not be denied on either platform.
 - `eloadoa.core.party.chat`: send private party chat (proxy). Deny this for players who must not use party chat.
 - `eloadoa.core.party.follow`: voluntary cross-server travel (proxy); also respects explicit denial of `velocity.command.server`. Proxy connection restrictions still apply.
@@ -136,7 +159,7 @@ Back up the proxy's `plugins/eloadoacore/` directory while stopped. Profiles and
 
 ## Build
 
-Use JDK 25 and Maven 3.9+ at the repository root: `mvn clean package`. Both modules target Java 21 bytecode; Velocity 4.4.1 itself requires Java 25. Maven shades only Core's common module; no Paper or Velocity API classes are bundled. The build's test phase runs the standalone proxy and Paper harnesses. Artifacts: `proxy/target/EloadoaCore-Velocity-0.1.1.jar` and `paper/target/EloadoaCore-Paper-0.1.1.jar`.
+Use JDK 25 and Maven 3.9+ at the repository root: `mvn clean package`. Both modules target Java 21 bytecode; Velocity 4.4.1 itself requires Java 25. Maven shades only Core's common module; no Paper or Velocity API classes are bundled. The build's test phase runs the standalone proxy and Paper harnesses. Artifacts: `proxy/target/EloadoaCore-Velocity-0.1.2.jar` and `paper/target/EloadoaCore-Paper-0.1.2.jar`.
 
 Delivered binaries were compiled with Eclipse ECJ 3.44.0 against the exact Velocity 4.4.1 API, Paper 1.21.11 API and PlaceholderAPI 2.11.6. **190 standalone checks passed** (167 proxy/data/social/protocol, 23 Paper/cache/sampler). The published JARs are checked for correct descriptors and Java 21 class versions. Live server startup, real GUI interaction, actual cross-server transfer and integrated plugin behavior still need deployment verification. Maven packaging itself was not run in the build environment.
 

@@ -1,0 +1,134 @@
+# Eloadoa SMP - Player Guide (12A)
+# Install on ELOADOA only. Requires Skript 2.16+; no addons.
+# Manual /guide entry; optional Market link requires EloadoaCore Paper 0.1.2. No changes to economy, permissions, or player data.
+# Reads the established Foreman built-phase variable; uses existing /project.
+# All inventory clicks/drags are cancelled, including player-inventory clicks.
+
+options:
+    el-guide-title: &8Eloadoa | Player Guide
+
+function eloadoaGuideOpen(p: player):
+    set {_menu} to a chest inventory with 5 rows named "{@el-guide-title}"
+    loop 45 times:
+        set {_slot} to loop-number - 1
+        set slot {_slot} of {_menu} to gray stained glass pane named " "
+
+    set slot 10 of {_menu} to compass named "&a&lGetting Started" with lore "&7Enter Eloadoa survival." and "&7Explore, gather and build." and "&eClick for instructions."
+    set slot 12 of {_menu} to book named "&f&lServer Rules" with lore "&7Play fairly and respect others." and "&eClick for guidance."
+    set slot 14 of {_menu} to golden shovel named "&6&lLand Claiming" with lore "&7Protect your base and belongings." and "&eClick for commands."
+    set slot 16 of {_menu} to gold ingot named "&a&lMarket" with lore "&7Browse buyback prices and player shops." and "&eClick to view the market."
+
+    set slot 19 of {_menu} to ender pearl named "&b&lHomes & Travel" with lore "&7Return to your base or explore." and "&eClick for commands."
+
+    if {eloadoa::foreman-v2::phase::built} >= 5:
+        set slot 21 of {_menu} to chest named "&a&lAuction House" with lore "&aPhase 5 has been built!" and "&7Use /ah when permitted in survival." and "&eClick for details."
+    else:
+        set slot 21 of {_menu} to chest named "&c&lAuction House - Locked" with lore "&7Unlocks when Phase 5 is built." and "&7Help fund the community project." and "&eClick for details."
+
+    set slot 23 of {_menu} to iron pickaxe named "&6&lCommunity Foreman" with lore "&7Donate materials to expand spawn." and "&7Work together across five phases." and "&eClick for instructions."
+    set slot 25 of {_menu} to experience bottle named "&d&lCommunity Progress" with lore "&7View the latest project status." and "&eClick to run /project."
+    set slot 30 of {_menu} to clock named "&b&lServer Navigation" with lore "&7Eloadoa SMP and the shared hub." and "&7Seven Crowns is a separate server." and "&eClick for details."
+    set slot 32 of {_menu} to paper named "&f&lStaff Help" with lore "&7Need help or want to report an issue?" and "&eClick for guidance."
+    set slot 40 of {_menu} to barrier named "&c&lClose" with lore "&7Return to the game."
+
+    open {_menu} to {_p}
+
+command /guide:
+    description: Open the Eloadoa player guide.
+    executable by: players
+    trigger:
+        eloadoaGuideOpen(player)
+
+on inventory click:
+    if name of player's current inventory is not "{@el-guide-title}":
+        stop
+    cancel event
+    # Do not let bottom-inventory clicks, number swaps or outside clicks
+    # invoke menu actions. Cancelling happens before these checks.
+    if clicked inventory is not set:
+        stop
+    if clicked inventory is not player's current inventory:
+        stop
+    set {_slot} to index of event-slot
+    set {_buttons::*} to 10, 12, 14, 16, 19, 21, 23, 25, 30, 32 and 40
+    if {_buttons::*} does not contain {_slot}:
+        stop
+
+    # Bukkit inventory changes should run after the click event returns.
+    wait 1 tick
+    if name of player's current inventory is not "{@el-guide-title}":
+        stop
+    close player's inventory
+
+    if {_slot} is 40:
+        stop
+    if {_slot} is 16:
+        make player execute command "market"
+        stop
+    if {_slot} is 25:
+        make player execute command "project"
+        stop
+
+    send "&8&m----------------------------------------" to player
+    if {_slot} is 10:
+        send "&6&lELOADOA &8- &aGetting Started" to player
+        send "&7• Enter Eloadoa SMP using its NPC in the hub." to player
+        send "&7• Use /rtp in survival when available to explore." to player
+        send "&7• Gather resources, build a base and claim your land." to player
+        send "&7• Visit the Community Foreman to help unlock expansions." to player
+    else if {_slot} is 12:
+        send "&6&lELOADOA &8- &fFair Play" to player
+        send "&7• No cheating, duping or exploiting bugs." to player
+        send "&7• Respect other players and their protected builds." to player
+        send "&7• Do not harass players or abuse server systems." to player
+        send "&7• Follow the official server rules and staff instructions." to player
+    else if {_slot} is 14:
+        send "&6&lELOADOA &8- &6Land Claiming" to player
+        send "&7• Use a golden shovel on two opposite corners to claim." to player
+        send "&7• Use a stick on a block to inspect a claim." to player
+        send "&e/trust <player> &7- Grant build access." to player
+        send "&e/untrust <player> &7- Remove build access." to player
+        send "&7Claiming is for Eloadoa survival, not the shared hub." to player
+    else if {_slot} is 19:
+        send "&6&lELOADOA &8- &bHomes & Travel" to player
+        send "&e/sethome &7- Save your home in survival." to player
+        send "&e/home &7- Return to your saved home." to player
+        send "&e/back &7- Return to your previous location, when allowed." to player
+        send "&e/rtp &7- Explore when your cooldown allows." to player
+        send "&7Travel restrictions and cooldowns still apply." to player
+    else if {_slot} is 21:
+        send "&6&lELOADOA &8- &eAuction House" to player
+        if {eloadoa::foreman-v2::phase::built} >= 5:
+            send "&aThe community marketplace has been built." to player
+            send "&e/ah &7- Open the Auction House in survival when permitted." to player
+            send "&7List items or bid using the Auction House interface." to player
+        else:
+            send "&cThe Auction House unlocks after Phase 5 is built." to player
+            send "&7Donate required materials to advance the project." to player
+            send "&e/project &7- View the current community goals." to player
+    else if {_slot} is 23:
+        send "&6&lELOADOA &8- &6Community Foreman" to player
+        send "&7The community is expanding the spawn and marketplace." to player
+        send "&e/project &7- View current requirements and progress." to player
+        send "&e/donate &7- Donate a held stack of requested materials." to player
+        send "&e/projecttop &7- View the top contributors." to player
+        send "&7Donate only in Eloadoa survival; the hub is view-only." to player
+        send "&7Seven Crowns materials cannot count toward the project." to player
+    else if {_slot} is 30:
+        send "&6&lELOADOA &8- &bServer Navigation" to player
+        send "&aEloadoa SMP &7- Hard survival and community progression." to player
+        send "&6Seven Crowns &7- Separate nations server (when available)." to player
+        send "&7Use the NPCs at the shared hub to select your server." to player
+        send "&7Each server has its own survival inventory and progression." to player
+    else if {_slot} is 32:
+        send "&6&lELOADOA &8- &fStaff Help" to player
+        send "&7Contact a moderator or admin for help." to player
+        send "&7For reports, save the player name, screenshots and details." to player
+        send "&7Do not retaliate or exploit bugs." to player
+
+    send "&8&m----------------------------------------" to player
+    send "&7Use &e/guide &7to reopen the player guide." to player
+
+on inventory drag:
+    if name of player's current inventory is "{@el-guide-title}":
+        cancel event

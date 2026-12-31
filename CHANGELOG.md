@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+- Add read-only Market/Sell Prices menu, live EssentialsX base prices, paginated catalog, QuickShop guidance, and gated Auction House link.
+- Use bounded main-thread price scans, shared cooldown, and fail-closed unavailable state.
+- Include Profile shortcut and optional guide integration. No currency or inventory mutations, permission grants, or proxy protocol/storage changes. Existing 0.1.1 Velocity is compatible.
+
 ## 0.1.1
 - Accept default Floodgate dot-prefixed usernames in profiles, contacts, parties, storage and wire snapshots; Java names retain their existing validation.
 - UUID identity, progression, friendships, schema and protocol remain unchanged.

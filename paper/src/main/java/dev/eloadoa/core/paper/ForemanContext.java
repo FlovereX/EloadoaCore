@@ -12,6 +12,12 @@ final class ForemanContext {
     ForemanContext(Plugin skript)throws ReflectiveOperationException{
         getter=Class.forName("ch.njol.skript.variables.Variables",true,skript.getClass().getClassLoader()).getMethod("getVariable",String.class,Event.class,boolean.class);
     }
+    int phase()throws ReflectiveOperationException{
+        Object value=getter.invoke(null,"eloadoa::foreman-v2::phase::built",null,false);
+        if(!(value instanceof Number n))return -1;
+        int phase=new BigDecimal(n.toString()).intValueExact();
+        return phase>=1&&phase<=5?phase:-1;
+    }
     long count(UUID id)throws ReflectiveOperationException{
         Object value=getter.invoke(null,"eloadoa::foreman-v2::players::"+id+"::total",null,false);
         if(value==null)return 0;

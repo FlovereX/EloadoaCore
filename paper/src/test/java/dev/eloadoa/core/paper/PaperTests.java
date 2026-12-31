@@ -41,6 +41,61 @@ public final class PaperTests {
         var third=cache.request(a).orElseThrow();cache.reset(a);
         yes(!cache.accept(a,new Wire.Response(third.nonce(),profile)),"logout invalidates token");
         cache.request(a);cache.clear();yes(cache.cachedProfile(a).isEmpty()&&cache.request(a).isPresent(),"shutdown clears cache");
-        System.out.println("PASS: "+checks+" Paper sampler and profile cache checks.");
+        market();
+        System.out.println("PASS: "+checks+" Paper sampler, profile cache and market checks.");
+    }
+    private static void market(){
+        var clock=new AtomicLong(0);
+        var price=new java.util.concurrent.atomic.AtomicReference<>(new java.math.BigDecimal("0.50"));
+        var opened=new AtomicLong(0);
+        var fail=new java.util.concurrent.atomic.AtomicBoolean(false);
+        MarketCatalog catalog=new MarketCatalog(List.of("DIAMOND","RAW_COPPER","RAW_COPPER","DIRT","FREE","SWORD"),clock::get,()->{
+            opened.incrementAndGet();
+            return material->{
+                if(fail.get())throw new IllegalStateException("provider unavailable");
+                return switch(material){
+                    case "RAW_COPPER" -> new MarketCatalog.Price(material,price.get(),64,false,"$",false);
+                    case "DIAMOND" -> new MarketCatalog.Price(material,new java.math.BigDecimal("25"),64,false,"$",false);
+                    case "FREE" -> new MarketCatalog.Price(material,java.math.BigDecimal.ZERO,64,false,"$",false);
+                    case "SWORD" -> new MarketCatalog.Price(material,new java.math.BigDecimal("2.125"),1,true," coins",true);
+                    default -> null;
+                };
+            };
+        },15000);
+        yes(catalog.snapshot().state()==MarketCatalog.State.UNAVAILABLE,"no invented initial price");
+        catalog.request();catalog.request();
+        yes(opened.get()==1&&catalog.loading(),"one scan shared between players");
+        while(catalog.loading())catalog.tick();
+        var snapshot=catalog.snapshot();
+        yes(snapshot.state()==MarketCatalog.State.READY,"live price scan ready");
+        yes(snapshot.prices().size()==4,"only configured prices, deduplicated; free prices included");
+        yes(snapshot.prices().get(0).material().equals("DIAMOND"),"stable alphabetic catalog");
+        var copper=snapshot.prices().stream().filter(p->p.material().equals("RAW_COPPER")).findFirst().orElseThrow();
+        yes(copper.format(copper.unit()).equals("$0.50")&&copper.format(copper.stack()).equals("$32.00"),"exact unit and stack prices");
+        var sword=snapshot.prices().stream().filter(p->p.material().equals("SWORD")).findFirst().orElseThrow();
+        yes(sword.stackSize()==1&&sword.stackOnly()&&sword.format(sword.stack()).equals("2.125 coins"),"nonstandard stack, suffix, fractional price");
+        yes(snapshot.lastPage(3)==1&&snapshot.page(0,3).size()==3&&snapshot.page(1,3).size()==1,"pagination");
+        yes(snapshot.page(100,3).size()==1&&snapshot.page(-1,3).size()==3,"page bounds");
+        price.set(new java.math.BigDecimal("0.75"));catalog.request();
+        yes(opened.get()==1,"cooldown prevents repeated reads");
+        clock.set(15000);catalog.request();
+        yes(catalog.snapshot().prices().isEmpty()&&catalog.loading(),"no stale prices during refresh");
+        while(catalog.loading())catalog.tick();
+        yes(catalog.snapshot().prices().stream().anyMatch(p->p.material().equals("RAW_COPPER")&&p.unit().equals(price.get())),"live price change appears");
+        fail.set(true);clock.set(30000);catalog.request();while(catalog.loading())catalog.tick();
+        yes(catalog.snapshot().state()==MarketCatalog.State.UNAVAILABLE&&catalog.snapshot().prices().isEmpty()&&catalog.failure()!=null,"failure clears partial and old prices");
+        catalog.request();yes(opened.get()==3,"failure retry cooldown");
+        fail.set(false);clock.set(45000);catalog.request();while(catalog.loading())catalog.tick();
+        yes(catalog.snapshot().state()==MarketCatalog.State.READY,"recovers on next eligible request");
+        catalog.invalidate();yes(!catalog.loading()&&catalog.snapshot().prices().isEmpty(),"dependency disable clears catalog");
+        var empty=new MarketCatalog(List.of("DIRT"),clock::get,()->m->null,15000);
+        empty.request();while(empty.loading())empty.tick();
+        yes(empty.snapshot().state()==MarketCatalog.State.READY&&empty.snapshot().prices().isEmpty(),"true empty list distinguished from failure");
+        var many=new MarketCatalog(java.util.stream.IntStream.range(0,200).mapToObj(Integer::toString).toList(),clock::get,()->m->null,15000);
+        many.request();yes(!many.tick()&&many.loading(),"large scan spread across ticks");
+        while(many.loading())many.tick();
+        yes(many.snapshot().state()==MarketCatalog.State.READY,"bounded scan completes");
+        boolean rejected=false;try{new MarketCatalog.Price("BAD",java.math.BigDecimal.ONE.negate(),64,false,"$",false);}catch(IllegalArgumentException e){rejected=true;}
+        yes(rejected,"negative prices cannot enter catalog");
     }
 }
