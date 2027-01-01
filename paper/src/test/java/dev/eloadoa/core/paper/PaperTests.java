@@ -8,7 +8,7 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class PaperTests {
     private static int checks;
     private static void yes(boolean condition,String label){checks++;if(!condition)throw new AssertionError(label);}
-    public static void main(String[] args){
+    public static void main(String[] args)throws Exception{
         UUID a=UUID.randomUUID(),b=UUID.randomUUID();
         ActiveSampler sampler=new ActiveSampler();
         sampler.mark(a,0);yes(!sampler.sample(a,"world",1000),"first sample baseline");
@@ -70,6 +70,7 @@ public final class PaperTests {
         yes(!vote.ready(empty,51,0,220),"zero countdown still requires real sleepers");
         yes(vote.ready(solo,51,0,225),"zero countdown with real deep sleep");
         System.out.println("PASS: "+checks+" Paper sampler, profile cache, market, sleep, restart and maintenance checks.");
+        PluginTest.run();
     }
     private static void maintenance(){
         yes(ShutdownPlan.parse("30s").orElseThrow()==30,"minimum shutdown duration");
