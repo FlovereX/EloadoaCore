@@ -35,11 +35,13 @@ public final class PartyChatTest {
         UUID a=UUID.randomUUID(),party=UUID.randomUUID();Object link=new Object();
         var p=m.open(a,link,party,"hi");now.addAndGet(MuteChecks.TIMEOUT_MS);
         yes(m.accept(a,link,new Wire.MuteReply(p.nonce(),a,MuteState.CLEAR)).isEmpty(),"answer at the deadline is too late even before the timer runs");
-        var next=m.open(a,link,party,"again");yes(!next.nonce().equals(p.nonce())&&!m.cancel(p)&&m.size()==1,"old timer cannot cancel a newer question");
-        m.drop(a);for(int i=0;i<MuteChecks.MAX_PENDING;i++)m.open(UUID.randomUUID(),link,party,"x");
+        m.open(UUID.randomUUID(),link,party,"other");yes(m.cancel(p),"another player's message never hides an expired one from its sender");
+        var next=m.open(a,link,party,"again");yes(!next.nonce().equals(p.nonce())&&!m.cancel(p)&&m.cancel(next),"old timer cannot cancel a newer question");
+        m=new MuteChecks(now::get);
+        for(int i=0;i<MuteChecks.MAX_PENDING;i++)p=m.open(UUID.randomUUID(),link,party,"x");
         boolean full=false;try{m.open(a,link,party,"x");}catch(CoreStore.Denied e){full=true;}
         yes(full&&m.size()==MuteChecks.MAX_PENDING,"open questions are capped network-wide");
-        now.addAndGet(MuteChecks.TIMEOUT_MS);m.open(a,link,party,"x");yes(m.size()==1,"expired questions free their space");
+        m.cancel(p);m.open(a,link,party,"x");yes(m.size()==MuteChecks.MAX_PENDING,"a finished question frees its space");
     }
     private static void routes()throws Exception{
         for(String route:List.of("pchat","partychat","party chat","eparty chat")){

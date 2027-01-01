@@ -16,9 +16,8 @@ final class MuteChecks {
     private final LongSupplier clock;
     MuteChecks(LongSupplier clock){this.clock=clock;}
     private boolean expired(Pending p){long age=clock.getAsLong()-p.asked();return age<0||age>=TIMEOUT_MS;}
-    /** One question per player and a fixed total, whatever players type. */
+    /** One question per player and a fixed total, whatever players type. The caller's timer cancels every question. */
     Pending open(UUID player,Object connection,UUID party,String text){
-        pending.values().removeIf(this::expired);
         CoreStore.require(!pending.containsKey(player),"Your last message is still being checked.");
         CoreStore.require(pending.size()<MAX_PENDING,"Party chat is busy. Try again in a moment.");
         Pending p=new Pending(UUID.randomUUID(),player,connection,party,text,clock.getAsLong());
