@@ -1,18 +1,38 @@
 # EloadoaCore
 
-Eloadoa's shared network profiles, friends, parties, and read-only integration API. Version **0.1.6** is designed for the existing Velocity 4.4.1 proxy and Paper 1.21.11 Eloadoa backend.
+Eloadoa's shared network profiles, friends, parties, and read-only integration API. Version **0.1.7** is designed for the existing Velocity 4.4.1 proxy and Paper 1.21.11 Eloadoa backend.
 
 ## Download
 
-[Velocity JAR](dist/EloadoaCore-Velocity-0.1.5.jar) • [Paper JAR](dist/EloadoaCore-Paper-0.1.6.jar)
+[Velocity JAR](dist/EloadoaCore-Velocity-0.1.7.jar) • [Paper JAR](dist/EloadoaCore-Paper-0.1.7.jar)
 
 Two different JARs implement one system; install each on the correct server. No external database is needed. Maintenance waiting requires Velocity 0.1.5 and Paper 0.1.4 or newer; matching builds are provided. Profile, social, market and Discord bridge protocols and persistence are unchanged.
 
 | Server | File | Runtime |
 | --- | --- | --- |
-| Velocity proxy | EloadoaCore-Velocity-0.1.5.jar | Velocity 4.4.1, Java 25 |
+| Velocity proxy | EloadoaCore-Velocity-0.1.7.jar | Velocity 4.4.1, Java 25 |
 | Eloadoa SMP (same backend as hub) | EloadoaCore-Paper-0.1.7.jar | Paper 1.21.11, Java 21 |
 | Seven Crowns | Nothing for now | Not enabled |
+
+## Unreleased: moderation and startup safety
+
+These changes are in the source but **not** in the published 0.1.7 JARs above.
+
+**Update order: Paper first, then Velocity.** Every backend in `enabled-servers` needs the new Paper build and EssentialsX for party chat.
+
+| Paper | Velocity | Party chat | Everything else |
+| --- | --- | --- | --- |
+| 0.1.7 | 0.1.7 | Works, ignores mutes | Works |
+| New | 0.1.7 | Works, ignores mutes | Works |
+| 0.1.7 | New | Refused for everyone | Works |
+| New | New | Works, respects mutes | Works |
+
+- **Mutes in party chat.** `/pchat`, `/partychat` and `/party chat` wait for the sender's own Paper server to confirm that EssentialsX has not muted them. The text stays on the proxy. If there is no valid answer within two seconds, or EssentialsX is missing, the message is refused and the player is told.
+- **Malformed `config.yml`.** Paper Core leaves the file unchanged, logs the problem and starts in safe mode: joins are closed except for maintenance bypass, and profiles, market, sleep and restarts are off. `/maintenance off` is refused. Fix the file, restart, then run `/maintenance off`; Core never reopens by itself after safe mode. A pending restart handoff is discarded.
+- **Startup.** The maintenance lock starts before optional features, so a failing feature cannot open a locked server.
+- **Restart time.** `restart.time: 18:00` works with or without quotes. The chosen time is logged.
+- **Duplicate login.** A refused second login no longer removes the online player from their party.
+- Profiles, maintenance state and restart files keep their format, so rolling back to 0.1.7 is possible.
 
 ## Graceful restart (Paper 0.1.7)
 
@@ -44,7 +64,9 @@ Only trusted staff with `eloadoa.core.maintenance.admin` can schedule a restart.
 2. Wait for Paper to shut down completely. If Nexus did not already start the server, make any safe offline configuration/JAR edits and click **Start**, not Restart while a countdown is pending. Do not press Stop during the countdown.
 3. On startup a single-use restart handoff from Core's normal shutdown hook is consumed. If it is fresh (within 15 minutes), valid, and prior admissions were open, Core restores open admission at Paper's startup event. Waiting approved players return through the existing Velocity checks; the existing Discord maintenance notice closes on the next fresh open snapshot. Its wording still says shutdown/maintenance; no bot or bridge changes are needed.
 
-Panel mode cannot start the process itself. It does not prove the host observed exit code zero; wait for a normal stop. If the server is crashed, forcibly killed, stopped before the countdown finishes, or the handoff is missing, stale or invalid, do not assume admission is ready. Check logs and `/maintenance status`, then run `/maintenance off` when ready. Do not edit handoff or lock files manually. A normal `/shutdown` never creates a restart handoff and keeps the maintenance lock.
+> **Limitation: panel mode cannot verify the process exit code.** Core writes the handoff while it is shutting down and cannot see what happens afterwards. If Java crashes or is killed after that point, the next Start within 15 minutes can still reopen admissions. Wait for a normal stop in the Nexus console, and if it was not clean, run `/maintenance on` before players return. Wrapper mode checks for exit code zero.
+
+Panel mode cannot start the process itself. If the server is crashed, forcibly killed, stopped before the countdown finishes, or the handoff is missing, stale or invalid, do not assume admission is ready. Check logs and `/maintenance status`, then run `/maintenance off` when ready. Do not edit handoff or lock files manually. A normal `/shutdown` never creates a restart handoff and keeps the maintenance lock.
 
 ### Optional automatic wrapper (only with access to the Nexus startup/egg command)
 
@@ -169,7 +191,7 @@ This avoids multiple servers writing the same file or needing shared MySQL crede
 
 1. Back up the proxy and Eloadoa Paper servers. Stop them for installation.
 2. Put the Velocity JAR into the proxy's plugins directory. Put the Paper JAR into Eloadoa Paper's plugins directory. **Do not put both JARs on one server.** Leave existing guild and Skript files intact.
-3. Start Velocity. Look for `EloadoaCore 0.1.5 enabled`. It creates `plugins/eloadoacore/config.properties` and stores its data in `plugins/eloadoacore/profiles.properties` once the first player registers.
+3. Start Velocity. Look for `EloadoaCore 0.1.7 enabled`. It creates `plugins/eloadoacore/config.properties` and stores its data in `plugins/eloadoacore/profiles.properties` once the first player registers.
 4. Verify `enabled-servers=eloadoa` matches the exact backend key under `[servers]` in velocity.toml. The default deliberately excludes Seven Crowns.
 5. Start Paper. Look for `EloadoaCore Paper enabled. Waiting for the Velocity Core bridge.` It creates `plugins/EloadoaCore/config.yml`.
 6. Join through Velocity. Wait a few seconds, then run `/profile`, `/networkprofile`, `/friend` and `/party`. Use a second non-OP test account to verify invitations, chat and GUI interactions.
