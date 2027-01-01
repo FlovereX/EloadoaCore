@@ -5,10 +5,15 @@ import java.io.*;
 import java.nio.file.*;
 import java.time.*;
 import java.util.*;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 
-/** Proxy-authoritative persistent profiles and symmetric friendships. All writes commit atomically. */
-final class CoreStore {
+/**
+ * Proxy-authoritative persistent profiles and symmetric friendships. Every save replaces the whole file atomically.
+ * Friend and privacy changes are saved before they take effect. Activity, combat, names and last-seen times change
+ * memory first and wait for the next {@link #save()}, because each save costs more as more players join.
+ */
+class CoreStore {
     static final int MAX_PROFILES=50000;
     private static final ZoneId ZONE=ZoneId.of("America/New_York");
     static final class Denied extends RuntimeException {private static final long serialVersionUID=1;Denied(String message){super(message);}}
@@ -33,6 +38,12 @@ final class CoreStore {
     private final int friendLimit,awardXp,dailyCap;
     private final Consumer<IOException> errors;
     private Map<UUID,Profile> profiles;
+    /** Counts changes in memory. Guarded by this. */
+    private long version;
+    /** Held while writing. May be taken while holding this, never the other way round. */
+    private final ReentrantLock disk=new ReentrantLock();
+    /** The version on disk. Written only while holding disk. */
+    private volatile long saved;
     CoreStore(Path path,Clock clock,int friendLimit,int awardXp,int dailyCap,Consumer<IOException> errors)throws IOException{
         if(friendLimit<1||friendLimit>100||awardXp<1||awardXp>1000||dailyCap<1||dailyCap>100000)throw new IllegalArgumentException("Invalid limits");
         this.path=path;this.clock=clock;this.friendLimit=friendLimit;this.awardXp=awardXp;this.dailyCap=dailyCap;this.errors=errors;
@@ -76,7 +87,7 @@ final class CoreStore {
     }
     synchronized void combat(UUID id,boolean kill){replace(profile(id).combat(kill));}
     synchronized int earnedToday(UUID id){Profile p=profile(id);return date().isBefore(p.day())||p.day().equals(date())?p.daily():0;}
-    synchronized boolean togglePrivacy(UUID id){Profile p=profile(id);replace(p.privacy(!p.accepts()));return !p.accepts();}
+    synchronized boolean togglePrivacy(UUID id){Profile p=profile(id);var next=new LinkedHashMap<>(profiles);next.put(id,p.privacy(!p.accepts()));saveNow(next);return !p.accepts();}
     synchronized void checkFriendPossible(UUID a,UUID b){
         require(!a.equals(b),"You cannot friend yourself.");Profile left=profile(a),right=profile(b);
         require(!left.friends().contains(b),"You are already friends.");
@@ -85,16 +96,37 @@ final class CoreStore {
     synchronized void addFriend(UUID a,UUID b){
         checkFriendPossible(a,b);
         Profile left=profile(a),right=profile(b);var next=new LinkedHashMap<>(profiles);
-        next.put(a,left.friendship(b,true));next.put(b,right.friendship(a,true));commit(next);
+        next.put(a,left.friendship(b,true));next.put(b,right.friendship(a,true));saveNow(next);
     }
     synchronized void removeFriend(UUID a,UUID b){
         Profile left=profile(a),right=profile(b);require(left.friends().contains(b),"That player is not your friend.");
-        var next=new LinkedHashMap<>(profiles);next.put(a,left.friendship(b,false));next.put(b,right.friendship(a,false));commit(next);
+        var next=new LinkedHashMap<>(profiles);next.put(a,left.friendship(b,false));next.put(b,right.friendship(a,false));saveNow(next);
     }
-    private void replace(Profile p){var next=new LinkedHashMap<>(profiles);next.put(p.id(),p);commit(next);}
-    private void commit(Map<UUID,Profile> next){
-        try{save(next);}catch(IOException e){errors.accept(e);throw new Denied("Could not save network data; nothing was changed.");}
-        profiles=next;
+    private void replace(Profile p){profiles.put(p.id(),p);version++;}
+    /** Saves this state, waiting changes included, or changes nothing. */
+    private void saveNow(Map<UUID,Profile> next){
+        disk.lock();
+        try{write(next.values());saved=version+1;}
+        catch(IOException e){errors.accept(e);throw new Denied("Could not save network data; nothing was changed.");}
+        finally{disk.unlock();}
+        profiles=next;version++;
+    }
+    /** Saves waiting changes without blocking players. False when there was nothing to do or a save is already running. */
+    boolean save()throws IOException{return save(false);}
+    /** Saves waiting changes, after any save that is already running. */
+    void flush()throws IOException{save(true);}
+    private boolean save(boolean wait)throws IOException{
+        List<Profile> all;long at;
+        synchronized(this){
+            if(version==saved)return false;
+            all=List.copyOf(profiles.values());at=version;
+        }
+        if(wait)disk.lock();else if(!disk.tryLock())return false;
+        try{
+            // A friend change may have saved newer data in the meantime.
+            if(at<=saved)return false;
+            write(all);saved=at;return true;
+        }finally{disk.unlock();}
     }
     private Map<UUID,Profile> load()throws IOException{
         if(Files.notExists(path))return new LinkedHashMap<>();
@@ -124,10 +156,10 @@ final class CoreStore {
         }catch(RuntimeException e){throw new IOException("Network profile data invalid. Refusing to replace it.",e);}
     }
     private static long number(Properties p,String key){return Long.parseLong(p.getProperty(key));}
-    private void save(Map<UUID,Profile> data)throws IOException{
+    void write(Collection<Profile> data)throws IOException{
         Properties p=new Properties();p.setProperty("schema","1");
-        p.setProperty("players",ids(data.keySet()));
-        for(Profile v:data.values()){
+        p.setProperty("players",ids(data.stream().map(Profile::id).toList()));
+        for(Profile v:data){
             String k="p."+v.id()+".";
             p.setProperty(k+"name",v.name());p.setProperty(k+"xp",Long.toString(v.xp()));p.setProperty(k+"minutes",Long.toString(v.minutes()));
             p.setProperty(k+"kills",Long.toString(v.kills()));p.setProperty(k+"deaths",Long.toString(v.deaths()));p.setProperty(k+"joined",Long.toString(v.joined()));

@@ -153,7 +153,7 @@ public final class ProxyTests {
         yes(s.active(a).awarded()==10&&s.active(a).awarded()==10&&s.active(a).awarded()==5,"partial award at cap");
         yes(s.active(a).awarded()==0&&s.profile(a).minutes()==4&&s.profile(a).xp()==25,"active minutes continue after cap");
         s.combat(a,true);s.combat(a,false);s.combat(b,false);
-        s.seen(a);
+        s.seen(a);s.flush();
         var restored=new CoreStore(file,clock,2,10,25,e2->{});
         yes(restored.profile(a).friends().contains(b)&&restored.profile(b).friends().contains(a),"friendship survives restart");
         yes(restored.profile(a).minutes()==4&&restored.profile(a).kills()==1&&restored.profile(a).deaths()==1,"stats survive restart");
@@ -192,7 +192,6 @@ public final class ProxyTests {
         // Atomic write failure leaves both sides unchanged.
         Files.delete(file);Files.createDirectory(file);
         long before=restored.profile(a).xp();
-        deny(()->restored.active(a),"failed write");
         deny(()->restored.removeFriend(a,b),"failed friendship write");
         yes(restored.profile(a).xp()==before&&restored.profile(a).friends().contains(b)&&restored.profile(b).friends().contains(a),"failure leaves memory intact");
         Files.delete(file);
@@ -216,7 +215,7 @@ public final class ProxyTests {
         var javaProfile=crossSocial.snapshot(a,u->true);
         yes(Wire.readResponse(Wire.response(new Wire.Response(nonce,bedrock))).profile().equals(bedrock),"Bedrock profile and mixed party round trip");
         yes(Wire.readResponse(Wire.response(new Wire.Response(nonce,javaProfile))).profile().equals(javaProfile),"Java profile with Bedrock contact round trip");
-        cross.register(b,".New_Name");var crossRestart=new CoreStore(crossFile,clock,100,10,25,x->{});
+        cross.register(b,".New_Name");cross.flush();var crossRestart=new CoreStore(crossFile,clock,100,10,25,x->{});
         yes(crossRestart.profile(b).name().equals(".New_Name")&&crossRestart.profile(b).xp()==10&&crossRestart.profile(b).friends().contains(a),"Bedrock rename and XP/friends persist");
         yes(crossRestart.profile(c).name().equals(".한글_Name")&&crossRestart.profile(a).name().equals("Alice"),"Unicode and Java names persist unchanged");
         for(String unsupported:List.of(".","..Name","Name With Space",".Name Space",".Bad\nName",".Bad§Name",".Bad&Name","A".repeat(17),"."+"A".repeat(33))) {
@@ -235,5 +234,6 @@ public final class ProxyTests {
         yes(Wire.readResponse(Wire.response(new Wire.Response(nonce,full))).profile().equals(full),"maximum bounded Floodgate roster fits wire");
         System.out.println("PASS: "+checks+" proxy, storage, social, protocol, progression and waiting checks.");
         PartyChatTest.run();
+        ProfileSavingTest.run();
     }
 }

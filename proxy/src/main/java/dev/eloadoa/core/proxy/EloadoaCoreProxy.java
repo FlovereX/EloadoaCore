@@ -41,6 +41,10 @@ public final class EloadoaCoreProxy {
     private SocialService social;
     private volatile boolean ready;
     private volatile MaintenanceWaiting waiting;
+    /** A crash loses at most this much activity. */
+    private static final long SAVE_SECONDS=5;
+    private static final int SAVE_WARNINGS=60;
+    private volatile int failedSaves;
     @Inject public EloadoaCoreProxy(ProxyServer proxy,Logger logger,@DataDirectory Path folder){this.proxy=proxy;this.log=logger;this.folder=folder;}
     @Subscribe public void initialize(ProxyInitializeEvent event){
         // Register even if data loading fails so clients cannot pass messages through this channel.
@@ -62,6 +66,7 @@ public final class EloadoaCoreProxy {
         }
         ready=true;
         proxy.getScheduler().buildTask(this,gate::prune).repeat(1,TimeUnit.MINUTES).schedule();
+        proxy.getScheduler().buildTask(this,this::save).repeat(SAVE_SECONDS,TimeUnit.SECONDS).schedule();
         log.info("EloadoaCore 0.1.8 enabled: {} profiles; enabled backends {}",store.size(),config.servers());
     }
     private void register(String name,List<String> aliases){
@@ -72,7 +77,22 @@ public final class EloadoaCoreProxy {
         String canonical=name.startsWith("ec")?name.substring(2):name;
         manager.register(manager.metaBuilder(name).aliases(available.toArray(String[]::new)).plugin(this).build(),new CoreCommand(canonical));
     }
-    @Subscribe public void shutdown(ProxyShutdownEvent event){synchronized(lock){ready=false;}if(waiting!=null)waiting.close();}
+    /** Runs on a scheduler thread, without the plugin lock. */
+    private void save(){
+        if(!ready)return;
+        try{
+            if(store.save()&&failedSaves>0){failedSaves=0;log.info("Core data saved again. Nothing was lost.");}
+        }catch(IOException e){
+            // Once, then about every five minutes.
+            if(failedSaves++%SAVE_WARNINGS==0)log.error("Core data save failed. Recent activity is kept in memory and saving is retried every "+SAVE_SECONDS+" seconds.",e);
+        }
+    }
+    @Subscribe public void shutdown(ProxyShutdownEvent event){
+        boolean loaded;synchronized(lock){loaded=ready;ready=false;}
+        if(loaded)try{store.flush();}
+            catch(IOException e){log.error("Core data save failed while stopping. Activity since the last save is lost.",e);}
+        if(waiting!=null)waiting.close();
+    }
     @Subscribe public void kicked(KickedFromServerEvent event){if(ready&&waiting!=null)waiting.kicked(event);}
     private boolean onAllowed(Player p){return ready&&p.getCurrentServer().map(s->config.allowed(s.getServerInfo().getName())).orElse(false);}
     private boolean canUse(Player p){return onAllowed(p)&&p.getPermissionValue("eloadoa.core.use")!=Tristate.FALSE;}
