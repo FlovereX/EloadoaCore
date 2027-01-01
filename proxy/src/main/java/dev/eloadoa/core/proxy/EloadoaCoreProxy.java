@@ -86,7 +86,7 @@ public final class EloadoaCoreProxy {
             if(!ready)return;
             Player p=event.getPlayer();
             try{
-                if(canUse(p)){store.register(id(p),p.getUsername());}
+                if(canUse(p)){store.register(id(p),p.getUsername());shield(id(p));}
                 else{social.disconnected(id(p));store.seen(id(p));}
             }catch(CoreStore.Denied e){log.warn("Core could not update connected player {}",p.getUsername());}
         }
@@ -127,7 +127,10 @@ public final class EloadoaCoreProxy {
                 if(request.kind()!=Wire.Kind.PROFILE&&p.getPermissionValue("eloadoa.core.earn") == Tristate.FALSE)return;
                 store.register(id(p),p.getUsername());
                 switch(request.kind()){
-                    case PROFILE -> connection.sendPluginMessage(CHANNEL,Wire.response(new Wire.Response(request.nonce(),social.snapshot(id(p),this::online))));
+                    case PROFILE -> {
+                        shield(id(p));
+                        connection.sendPluginMessage(CHANNEL,Wire.response(new Wire.Response(request.nonce(),social.snapshot(id(p),this::online))));
+                    }
                     case ACTIVE -> {
                         CoreStore.Activity a=store.active(id(p));
                         if(a.newLevel()>a.oldLevel())send(p,"Network level "+a.newLevel()+" reached!",NamedTextColor.GREEN);
@@ -145,6 +148,12 @@ public final class EloadoaCoreProxy {
     private static void msg(Player p,String text){send(p,text,NamedTextColor.GRAY);}
     private void notify(UUID u,String text){proxy.getPlayer(u).filter(this::canUse).ifPresent(p->msg(p,text));}
     private void partyNotify(SocialService.Party party,String text){party.members().forEach(u->notify(u,text));}
+    /** Tells the player's server who may not hurt them. Repeated with every profile request, so a lost message does not last. */
+    private void shield(UUID u){
+        proxy.getPlayer(u).flatMap(Player::getCurrentServer).filter(s->config.allowed(s.getServerInfo().getName())).ifPresent(s->
+            s.sendPluginMessage(CHANNEL,Wire.partyShield(new Wire.PartyShield(u,social.party(u).filter(g->!g.friendlyFire()).map(SocialService.Party::id)))));
+    }
+    private static String fire(SocialService.Party g){return "Friendly fire: "+(g.friendlyFire()?"on. Party members can hurt each other.":"off. Party members are protected from each other.");}
     private String name(UUID u){return store.find(u).map(CoreStore.Profile::name).orElse("Unknown");}
     private static void need(String[] a,int n,String usage){require(a.length==n,"Usage: "+usage);}
     private UUID target(String input){
@@ -181,7 +190,7 @@ public final class EloadoaCoreProxy {
                 if(args.length==1){
                     switch(command){
                         case "friend"->options.addAll(List.of("add","accept","deny","remove","list","requests","privacy","help"));
-                        case "party"->options.addAll(List.of("invite","accept","deny","requests","list","leave","kick","promote","disband","rally","follow","chat","help"));
+                        case "party"->options.addAll(List.of("invite","accept","deny","requests","list","leave","kick","promote","disband","rally","follow","friendlyfire","chat","help"));
                         case "networkprofile"->proxy.getAllPlayers().stream().filter(EloadoaCoreProxy.this::canUse).map(Player::getUsername).forEach(options::add);
                         default->{}
                     }
@@ -193,6 +202,7 @@ public final class EloadoaCoreProxy {
                     if(command.equals("party")&&Set.of("accept","deny").contains(a))social.partyInviters(id(p)).stream().map(EloadoaCoreProxy.this::name).forEach(options::add);
                     if(command.equals("party")&&Set.of("kick","promote").contains(a))social.party(id(p)).ifPresent(g->g.members().stream().filter(u->!u.equals(id(p))).map(EloadoaCoreProxy.this::name).forEach(options::add));
                     if(command.equals("party")&&a.equals("disband"))options.add("confirm");
+                    if(command.equals("party")&&Set.of("friendlyfire","ff").contains(a))options.addAll(List.of("on","off"));
                 }
                 String prefix=args[args.length-1].toLowerCase(Locale.ROOT);
                 return options.stream().filter(x->x.toLowerCase(Locale.ROOT).startsWith(prefix)).distinct().sorted(String.CASE_INSENSITIVE_ORDER).limit(50).toList();
@@ -221,23 +231,30 @@ public final class EloadoaCoreProxy {
     }
     private void party(Player p,String[] a){
         UUID me=id(p);String action=a.length==0?"list":a[0].toLowerCase(Locale.ROOT);
-        if(Set.of("invite","accept","deny","leave","kick","promote","disband","rally","follow").contains(action))throttle(p,mutations,800);
+        if(Set.of("invite","accept","deny","leave","kick","promote","disband","rally","follow").contains(action)||a.length>1&&Set.of("friendlyfire","ff").contains(action))throttle(p,mutations,800);
         switch(action){
-            case "help"->msg(p,"/party invite|accept|deny|kick|promote <player> • /party list|requests|leave|rally|follow • /party disband confirm • /pchat <message>");
+            case "help"->msg(p,"/party invite|accept|deny|kick|promote <player> • /party list|requests|leave|rally|follow • /party friendlyfire [on|off] • /party disband confirm • /pchat <message>");
             case "list"->{
                 var group=social.party(me);
                 if(group.isEmpty()){msg(p,"No party. Use /party invite <online player>.");return;}
                 var g=group.get();msg(p,"Party ("+g.members().size()+"/"+config.partyLimit()+")");
                 for(UUID u:g.members())send(p,(g.leader().equals(u)?"★ ":"• ")+name(u)+(online(u)?"":" (offline)"),g.leader().equals(u)?NamedTextColor.GOLD:NamedTextColor.GRAY);
+                msg(p,fire(g));
             }
             case "requests"->{var list=social.partyInviters(me);msg(p,list.isEmpty()?"No pending party invites.":"Party invites from: "+String.join(", ",list.stream().map(this::name).toList()));}
             case "invite"->{need(a,2,"/party invite <online player>");UUID other=target(a[1]);social.invite(me,other);msg(p,"Party invite sent to "+name(other));notify(other,p.getUsername()+" invited you to a party. /party accept "+p.getUsername());}
-            case "accept"->{need(a,2,"/party accept <leader>");UUID leader=requestedTarget(a[1],social.partyInviters(me));var g=social.acceptParty(me,leader);partyNotify(g,p.getUsername()+" joined the party.");}
+            case "accept"->{need(a,2,"/party accept <leader>");UUID leader=requestedTarget(a[1],social.partyInviters(me));var g=social.acceptParty(me,leader);g.members().forEach(this::shield);partyNotify(g,p.getUsername()+" joined the party.");if(g.friendlyFire())send(p,"Friendly fire is on in this party. Members can hurt each other.",NamedTextColor.RED);}
             case "deny"->{need(a,2,"/party deny <leader>");social.declineParty(me,requestedTarget(a[1],social.partyInviters(me)));msg(p,"Party invitation declined.");}
-            case "leave"->{need(a,1,"/party leave");social.leave(me).ifPresent(g->partyNotify(g,p.getUsername()+" left the party. Leader: "+name(g.leader())));msg(p,"You left the party.");}
-            case "kick"->{need(a,2,"/party kick <member>");var old=group(me);UUID other=requestedTarget(a[1],old.members());var g=social.kick(me,other);notify(other,"You were removed from the party.");partyNotify(g,name(other)+" was removed.");}
+            case "leave"->{need(a,1,"/party leave");social.leave(me).ifPresent(g->partyNotify(g,p.getUsername()+" left the party. Leader: "+name(g.leader())));shield(me);msg(p,"You left the party.");}
+            case "kick"->{need(a,2,"/party kick <member>");var old=group(me);UUID other=requestedTarget(a[1],old.members());var g=social.kick(me,other);shield(other);notify(other,"You were removed from the party.");partyNotify(g,name(other)+" was removed.");}
             case "promote"->{need(a,2,"/party promote <member>");var g=social.transfer(me,requestedTarget(a[1],group(me).members()));partyNotify(g,name(g.leader())+" is now the party leader.");}
-            case "disband"->{need(a,2,"/party disband confirm");require(a[1].equalsIgnoreCase("confirm"),"Use /party disband confirm.");partyNotify(social.disband(me),"The party was disbanded.");}
+            case "disband"->{need(a,2,"/party disband confirm");require(a[1].equalsIgnoreCase("confirm"),"Use /party disband confirm.");var g=social.disband(me);g.members().forEach(this::shield);partyNotify(g,"The party was disbanded.");}
+            case "friendlyfire","ff"->{
+                if(a.length==1){msg(p,fire(group(me)));return;}
+                need(a,2,"/party friendlyfire [on|off]");boolean on=a[1].equalsIgnoreCase("on");require(on||a[1].equalsIgnoreCase("off"),"Usage: /party friendlyfire [on|off]");
+                var g=social.friendlyFire(me,on);g.members().forEach(this::shield);
+                for(UUID u:g.members())proxy.getPlayer(u).filter(this::canUse).ifPresent(q->send(q,"Friendly fire is now "+(on?"on. Party members can hurt each other.":"off. Party members are protected from each other."),on?NamedTextColor.RED:NamedTextColor.GREEN));
+            }
             case "rally"->{need(a,1,"/party rally");var g=group(me);require(g.leader().equals(me),"Only the party leader can rally.");String server=p.getCurrentServer().orElseThrow().getServerInfo().getName();partyNotify(g,"Party rally at "+server+". Use /party follow to join the leader's server.");}
             case "follow"->{
                 need(a,1,"/party follow");require(p.getPermissionValue("eloadoa.core.party.follow")!=Tristate.FALSE&&p.getPermissionValue("velocity.command.server")!=Tristate.FALSE,"You cannot switch servers.");var g=group(me);require(!g.leader().equals(me),"You are the party leader.");

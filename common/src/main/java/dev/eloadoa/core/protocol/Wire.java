@@ -8,7 +8,7 @@ import java.util.*;
 public final class Wire {
     public static final String CHANNEL="eloadoa:core";
     public static final int MAX_BYTES=16384;
-    private static final int VERSION=1, RESPONSE=20, MUTE_QUERY=21, MUTE_REPLY=22;
+    private static final int VERSION=1, RESPONSE=20, MUTE_QUERY=21, MUTE_REPLY=22, PARTY_SHIELD=23;
     public enum Kind { PROFILE, ACTIVE, KILL, DEATH }
     public record Request(Kind kind,UUID nonce) {
         public Request {Objects.requireNonNull(kind);Objects.requireNonNull(nonce);}
@@ -23,6 +23,10 @@ public final class Wire {
     }
     public record MuteReply(UUID nonce,UUID player,MuteState state) {
         public MuteReply {Objects.requireNonNull(nonce);Objects.requireNonNull(player);Objects.requireNonNull(state);}
+    }
+    /** Players with the same group cannot hurt each other. No group means no protection. */
+    public record PartyShield(UUID player,Optional<UUID> group) {
+        public PartyShield {Objects.requireNonNull(player);Objects.requireNonNull(group);}
     }
     private Wire(){}
     @FunctionalInterface private interface Writer {void write(DataOutputStream out)throws IOException;}
@@ -92,6 +96,19 @@ public final class Wire {
             UUID nonce=uuid(in),player=uuid(in);int state=in.readUnsignedByte();
             if(state>=MuteState.values().length)throw new IOException("Unknown mute state");
             end(in);return new MuteReply(nonce,player,MuteState.values()[state]);
+        }
+    }
+    public static boolean isPartyShield(byte[] bytes){return operation(bytes,PARTY_SHIELD);}
+    public static byte[] partyShield(PartyShield s){return encode(out->{
+        out.writeByte(VERSION);out.writeByte(PARTY_SHIELD);uuid(out,s.player());out.writeByte(s.group().isPresent()?1:0);
+        if(s.group().isPresent())uuid(out,s.group().get());
+    });}
+    public static PartyShield readPartyShield(byte[] bytes)throws IOException{
+        try(DataInputStream in=input(bytes)){
+            if(in.readUnsignedByte()!=PARTY_SHIELD)throw new IOException("Not a party shield");
+            UUID player=uuid(in);int present=in.readUnsignedByte();if(present>1)throw new IOException("Invalid flag");
+            Optional<UUID> group=present==1?Optional.of(uuid(in)):Optional.empty();
+            end(in);return new PartyShield(player,group);
         }
     }
 }

@@ -97,6 +97,7 @@ public final class ProxyTests {
     }
     public static void main(String[] args)throws Exception{
         waiting();
+        FriendlyFireTest.run();
         for(int i=1;i<=Progression.MAX_LEVEL;i++){
             yes(Progression.level(Progression.threshold(i))==i,"level threshold "+i);
             if(i>1)yes(Progression.level(Progression.threshold(i)-1)==i-1,"prior level "+i);

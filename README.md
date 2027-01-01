@@ -204,7 +204,7 @@ If the GUI shows "Profile unavailable", verify both JARs, compatible versions, t
 - When the relevant plugins are installed, displays the existing guild name through PlaceholderAPI and the personal Foreman contribution from the existing Skript variable. Both are read-only.
 - 50 network levels. Eligible survival activity gives 10 network XP per sampled active minute by default, globally capped at 1,200 XP per player per Eastern calendar day. Active minutes still accumulate after the XP cap. Maximum XP 240,100. XP never grants gameplay, economy or combat advantages.
 - UUID-based mutual friendships, incoming-request privacy toggle, requests with a five-minute expiry, online presence for enabled backends.
-- Leader-managed parties of up to eight, invitations, private party chat, leadership transfer, voluntary rally/follow to another enabled backend. Movement between worlds on the same Paper server is not a proxy transfer.
+- Leader-managed parties of up to eight, invitations, private party chat, leadership transfer, voluntary rally/follow to another enabled backend, and no damage between members unless the leader allows it. Movement between worlds on the same Paper server is not a proxy transfer.
 - Persisted profile data, atomic file writes, bounded/versioned protocol, nonce matching and short replay window. Paper soft-depends on PlaceholderAPI, EloadoaGuilds, Skript and EssentialsX but operates without any of them. The market cannot display prices without EssentialsX.
 - Read-only Bukkit service interface for future EloadoaHub, EloadoaQuests and other modules.
 
@@ -224,7 +224,8 @@ If the GUI shows "Profile unavailable", verify both JARs, compatible versions, t
 | /party invite <online player> | Create a party or invite as leader |
 | /party requests | List pending invites |
 | /party accept <leader> / deny <leader> | Join or decline |
-| /party list | View party roster |
+| /party list | View party roster and friendly fire setting |
+| /party friendlyfire [on\|off] | View the setting; the leader can change it (also `/party ff`) |
 | /party kick <member> / promote <member> | Leader-only removal or transfer |
 | /party leave | Leave; leader automatically passes to next member |
 | /party disband confirm | Leader-only, disband |
@@ -234,6 +235,14 @@ If the GUI shows "Profile unavailable", verify both JARs, compatible versions, t
 | /friend help / /party help | Command overview |
 
 Friends can be removed while offline; adding requires an online player on an enabled backend. Requests, party membership, and party invitations are temporary, lost on proxy restart; disconnecting or switching outside an enabled backend removes party membership. Friendship and stats persist. Network profile names update from authenticated connections. Profile age and game totals start at installation; there is no historical import. Presence does not integrate with vanish plugins; private parties do not automatically obey backend mutes or chat filters.
+
+### Party friendly fire
+
+Party members cannot hurt each other by default. This covers melee, arrows, tridents and their lightning, TNT, crystals, pets and harmful potions. The leader can allow friendly fire with `/party friendlyfire on`; everyone in the party is told. The setting lasts as long as the party. Leaving, being kicked or disbanding ends protection at once.
+
+It does not cover lava, fire, falling, traps, or beds and respawn anchors, because the server does not know who caused them. Pets and builds of party members are not protected. Mixed potions such as Turtle Master still work.
+
+The proxy decides and each Paper server applies it, so **both JARs are needed**. With an older JAR on either side, players can hurt each other as before. To switch it off on one server, set `party.friendly-fire-protection: false` in its Core `config.yml`.
 
 ## Configuration and permissions
 

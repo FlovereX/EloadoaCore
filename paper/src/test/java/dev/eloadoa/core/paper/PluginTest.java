@@ -19,6 +19,7 @@ public final class PluginTest {
         config(root);
         startup(root);
         mutes(root);
+        FriendlyFireTest.run(root);
         System.out.println("PASS: "+checks+" Core plugin startup, safe mode, restart, mute and compatibility checks.");
     }
     private static final List<String> MARKERS=List.of(RestartHandoff.PANEL_FILE,RestartHandoff.RESUME,RestartHandoff.REQUEST);

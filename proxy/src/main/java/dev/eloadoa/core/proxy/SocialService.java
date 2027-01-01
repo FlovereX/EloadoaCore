@@ -12,7 +12,7 @@ import static dev.eloadoa.core.proxy.CoreStore.require;
  */
 final class SocialService {
     private static final int INVITES=10,REQUESTS=10;
-    record Party(UUID id,UUID leader,List<UUID> members) {
+    record Party(UUID id,UUID leader,List<UUID> members,boolean friendlyFire) {
         Party {members=List.copyOf(members);}
     }
     private record FriendRequest(UUID sender,UUID target,long expires){}
@@ -77,7 +77,7 @@ final class SocialService {
             UUID partyId=p.id();long outgoing=invitations.values().stream().filter(m->m.containsKey(partyId)).count();
             require(outgoing<partyLimit*2L,"Your party has too many pending invitations.");
         }
-        if(p==null){p=new Party(UUID.randomUUID(),sender,List.of(sender));parties.put(p.id(),p);memberships.put(sender,p.id());}
+        if(p==null){p=new Party(UUID.randomUUID(),sender,List.of(sender),false);parties.put(p.id(),p);memberships.put(sender,p.id());}
         invitations.computeIfAbsent(target,k->new HashMap<>()).put(p.id(),new PartyInvite(p.id(),sender,target,clock.millis()+ttl));
         return p;
     }
@@ -91,13 +91,16 @@ final class SocialService {
     synchronized Party acceptParty(UUID target,UUID leader){
         require(party(target).isEmpty(),"Leave your current party first.");PartyInvite i=invitation(target,leader);
         Party p=parties.get(i.party());require(p!=null&&p.members().size()<partyLimit,"Party is full or gone.");
-        var members=new ArrayList<>(p.members());members.add(target);Party next=new Party(p.id(),p.leader(),members);
+        var members=new ArrayList<>(p.members());members.add(target);Party next=new Party(p.id(),p.leader(),members,p.friendlyFire());
         parties.put(next.id(),next);memberships.put(target,next.id());invitations.remove(target);return next;
     }
     synchronized void declineParty(UUID target,UUID leader){PartyInvite i=invitation(target,leader);invitations.get(target).remove(i.party());}
     synchronized Party transfer(UUID actor,UUID target){
         Party p=requireLeader(actor);require(!actor.equals(target)&&p.members().contains(target),"Choose another party member.");
-        Party next=new Party(p.id(),target,p.members());parties.put(p.id(),next);prune();return next;
+        Party next=new Party(p.id(),target,p.members(),p.friendlyFire());parties.put(p.id(),next);prune();return next;
+    }
+    synchronized Party friendlyFire(UUID actor,boolean allowed){
+        Party p=requireLeader(actor);Party next=new Party(p.id(),p.leader(),p.members(),allowed);parties.put(p.id(),next);return next;
     }
     synchronized Party kick(UUID actor,UUID target){
         Party p=requireLeader(actor);require(!actor.equals(target)&&p.members().contains(target),"Choose another party member.");
@@ -108,7 +111,7 @@ final class SocialService {
         var members=new ArrayList<>(p.members());members.remove(member);memberships.remove(member);
         if(members.isEmpty()){parties.remove(p.id());prune();return Optional.empty();}
         UUID leader=p.leader().equals(member)?members.getFirst():p.leader();
-        Party next=new Party(p.id(),leader,members);parties.put(p.id(),next);prune();return Optional.of(next);
+        Party next=new Party(p.id(),leader,members,p.friendlyFire());parties.put(p.id(),next);prune();return Optional.of(next);
     }
     synchronized Party disband(UUID actor){
         Party p=requireLeader(actor);parties.remove(p.id());p.members().forEach(memberships::remove);prune();return p;
