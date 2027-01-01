@@ -32,6 +32,7 @@ public final class EloadoaCorePaper extends JavaPlugin implements Listener,Plugi
     private static long now(){return System.nanoTime()/1_000_000L;}
     private final ProfileCache cache=new ProfileCache(EloadoaCorePaper::now);
     private final ActiveSampler sampler=new ActiveSampler();
+    private final PartyShield shield=new PartyShield();
     private Set<String> survivalWorlds=Set.of();
     private boolean statsEnabled;
     private Runnable unregisterPlaceholders;
@@ -82,6 +83,7 @@ public final class EloadoaCorePaper extends JavaPlugin implements Listener,Plugi
         survivalWorlds=Set.copyOf(getConfig().getStringList("stats.survival-worlds"));
         statsEnabled=getConfig().getBoolean("stats.enabled",true);
         getServer().getPluginManager().registerEvents(this,this);
+        if(getConfig().getBoolean("party.friendly-fire-protection",true))getServer().getPluginManager().registerEvents(shield,this);
         getServer().getServicesManager().register(EloadoaCoreApi.class,cache,this,ServicePriority.Normal);
         if(getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")){
             try{unregisterPlaceholders=CorePlaceholders.install(cache,getPluginMeta().getVersion());if(unregisterPlaceholders!=null)getLogger().info("Core PlaceholderAPI expansion registered.");}
@@ -147,7 +149,8 @@ public final class EloadoaCorePaper extends JavaPlugin implements Listener,Plugi
     }
     private void send(Player p,Wire.Kind kind){if(p.isOnline())p.sendPluginMessage(this,Wire.CHANNEL,Wire.request(new Wire.Request(kind,UUID.randomUUID())));}
     private void request(Player p){
-        if(!p.isOnline()||!enabled(p))return;
+        if(!p.isOnline())return;
+        if(!enabled(p)){shield.set(p.getUniqueId(),Optional.empty());return;}
         UUID id=p.getUniqueId();cache.request(id).ifPresent(req->{
             p.sendPluginMessage(this,Wire.CHANNEL,Wire.request(req));
             Bukkit.getScheduler().runTaskLater(this,()->{
@@ -164,6 +167,11 @@ public final class EloadoaCorePaper extends JavaPlugin implements Listener,Plugi
             if(Wire.isMuteQuery(copy)){answerMute(player,copy);return;}
             if(!player.isOnline()||!enabled(player))return;
             try{
+                if(Wire.isPartyShield(copy)){
+                    Wire.PartyShield s=Wire.readPartyShield(copy);
+                    if(s.player().equals(player.getUniqueId()))shield.set(s.player(),s.group());
+                    return;
+                }
                 if(!cache.accept(player.getUniqueId(),Wire.readResponse(copy)))return;
                 if(player.getOpenInventory().getTopInventory().getHolder() instanceof Menu m&&m.viewer.equals(player.getUniqueId())&&m.kind==Screen.PROFILE)openProfile(player,false);
             }catch(IOException ignored){/* malformed/incompatible packet; no state change */}
