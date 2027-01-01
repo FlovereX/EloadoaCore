@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+- **Party friendly fire protection.** Party members cannot hurt each other by default. The leader can use `/party friendlyfire on` to allow damage between members and `/party friendlyfire off` to protect them again. Covers melee, arrows, tridents, TNT, end crystals, pets and harmful potions. Needs 0.2.0 on both Paper and Velocity. A server can opt out with `party.friendly-fire-protection: false` in its Paper `config.yml`.
+- **Faster profile saving.** Activity, kills, deaths, names and last-seen times are saved together every five seconds and when the proxy stops, instead of rewriting the whole file for each event. Friend and privacy changes are still saved at once. A crash can lose about the last five seconds of activity.
+- If a save fails, the console reports it, the data stays in memory and saving is retried.
+- The profile file format is unchanged. Rolling back to 0.1.8 is supported.
+
 ## 0.1.8
 - Party chat respects EssentialsX mutes. The sender's Paper server must confirm the sender is not muted, otherwise the message is refused. **Update Paper before Velocity**; EssentialsX is required for party chat.
 - A malformed Paper `config.yml` is left unchanged and starts safe mode with joins closed, instead of being replaced with defaults.
