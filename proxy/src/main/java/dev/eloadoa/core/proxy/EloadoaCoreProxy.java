@@ -62,7 +62,7 @@ public final class EloadoaCoreProxy {
         }
         ready=true;
         proxy.getScheduler().buildTask(this,gate::prune).repeat(1,TimeUnit.MINUTES).schedule();
-        log.info("EloadoaCore 0.1.7 enabled: {} profiles; enabled backends {}",store.size(),config.servers());
+        log.info("EloadoaCore 0.1.8 enabled: {} profiles; enabled backends {}",store.size(),config.servers());
     }
     private void register(String name,List<String> aliases){
         var manager=proxy.getCommandManager();

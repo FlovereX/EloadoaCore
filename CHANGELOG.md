@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.8
+- Party chat respects EssentialsX mutes. The sender's Paper server must confirm the sender is not muted, otherwise the message is refused. **Update Paper before Velocity**; EssentialsX is required for party chat.
+- A malformed Paper `config.yml` is left unchanged and starts safe mode with joins closed, instead of being replaced with defaults.
+- The maintenance lock starts before optional features, so a failing feature cannot open a locked server.
+- `restart.time` works with or without quotes, and the chosen time is logged.
+- A refused duplicate login no longer removes the online player from their party.
+- Profile, maintenance and restart data formats are unchanged. Rolling back to 0.1.7 is supported.
+
 ## 0.1.7
 - Staff-only /smprestart countdown with panel-assisted restart handoff by default; separate from ordinary shutdown. Restore previous admission state only after a fresh single-use intentional shutdown handoff and Paper startup.
 - Optional Linux/Nexus wrapper with per-launch token, zero-exit check, console argument forwarding, signal handling and no crash retry. Daily local-time scheduling is opt-in and wrapper-only.
