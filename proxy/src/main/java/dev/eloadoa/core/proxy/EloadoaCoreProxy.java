@@ -97,6 +97,8 @@ public final class EloadoaCoreProxy {
         synchronized(lock){
             if(!ready)return;
             UUID id=id(event.getPlayer());
+            // A refused duplicate login also ends in this event while the real player stays online.
+            if(proxy.getPlayer(id).filter(current->current!=event.getPlayer()).isPresent())return;
             mutes.drop(id);social.disconnected(id);mutations.remove(id);chatTimes.remove(id);
             try{store.seen(id);}catch(CoreStore.Denied e){log.warn("Could not save last seen for {}",id);}
         }
