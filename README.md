@@ -1,18 +1,27 @@
 # EloadoaCore
 
-Eloadoa's shared network profiles, friends, parties, and read-only integration API. Version **0.1.8** is designed for the existing Velocity 4.4.1 proxy and Paper 1.21.11 Eloadoa backend.
+Eloadoa's shared network profiles, friends, parties, and read-only integration API. Version **0.2.0** is designed for the existing Velocity 4.4.1 proxy and Paper 1.21.11 Eloadoa backend.
 
 ## Download
 
-[Velocity JAR](dist/EloadoaCore-Velocity-0.1.8.jar) • [Paper JAR](dist/EloadoaCore-Paper-0.1.8.jar)
+[Velocity JAR](dist/EloadoaCore-Velocity-0.2.0.jar) • [Paper JAR](dist/EloadoaCore-Paper-0.2.0.jar)
 
 Two different JARs implement one system; install each on the correct server. No external database is needed. Maintenance waiting requires Velocity 0.1.5 and Paper 0.1.4 or newer; matching builds are provided. Profile, social, market and Discord bridge protocols and persistence are unchanged.
 
 | Server | File | Runtime |
 | --- | --- | --- |
-| Velocity proxy | EloadoaCore-Velocity-0.1.8.jar | Velocity 4.4.1, Java 25 |
-| Eloadoa SMP (same backend as hub) | EloadoaCore-Paper-0.1.8.jar | Paper 1.21.11, Java 21 |
+| Velocity proxy | EloadoaCore-Velocity-0.2.0.jar | Velocity 4.4.1, Java 25 |
+| Eloadoa SMP (same backend as hub) | EloadoaCore-Paper-0.2.0.jar | Paper 1.21.11, Java 21 |
 | Seven Crowns | Nothing for now | Not enabled |
+
+## Party protection and faster saving (0.2.0)
+
+**Update order: Paper first, then Velocity.** Party protection needs 0.2.0 on both. With 0.1.8 on either side, party members can hurt each other as before and everything else works.
+
+- **`/party friendlyfire off`** (the default): party members are protected from each other.
+- **`/party friendlyfire on`**: friendly fire is allowed, so party members can hurt each other.
+
+Only the leader can change it. Details are under [Party friendly fire](#party-friendly-fire). Profile activity is now saved every five seconds and on a normal stop; see [Data, maintenance and rollback](#data-maintenance-and-rollback).
 
 ## Moderation and startup safety (0.1.8)
 
@@ -189,7 +198,7 @@ This avoids multiple servers writing the same file or needing shared MySQL crede
 
 1. Back up the proxy and Eloadoa Paper servers. Stop them for installation.
 2. Put the Velocity JAR into the proxy's plugins directory. Put the Paper JAR into Eloadoa Paper's plugins directory. **Do not put both JARs on one server.** Leave existing guild and Skript files intact.
-3. Start Velocity. Look for `EloadoaCore 0.1.8 enabled`. It creates `plugins/eloadoacore/config.properties` and stores its data in `plugins/eloadoacore/profiles.properties` once the first player registers.
+3. Start Velocity. Look for `EloadoaCore 0.2.0 enabled`. It creates `plugins/eloadoacore/config.properties` and stores its data in `plugins/eloadoacore/profiles.properties` once the first player registers.
 4. Verify `enabled-servers=eloadoa` matches the exact backend key under `[servers]` in velocity.toml. The default deliberately excludes Seven Crowns.
 5. Start Paper. Look for `EloadoaCore Paper enabled. Waiting for the Velocity Core bridge.` It creates `plugins/EloadoaCore/config.yml`.
 6. Join through Velocity. Wait a few seconds, then run `/profile`, `/networkprofile`, `/friend` and `/party`. Use a second non-OP test account to verify invitations, chat and GUI interactions.
@@ -225,7 +234,9 @@ If the GUI shows "Profile unavailable", verify both JARs, compatible versions, t
 | /party requests | List pending invites |
 | /party accept <leader> / deny <leader> | Join or decline |
 | /party list | View party roster and friendly fire setting |
-| /party friendlyfire [on\|off] | View the setting; the leader can change it (also `/party ff`) |
+| /party friendlyfire | View the friendly fire setting (also `/party ff`) |
+| /party friendlyfire on | Leader-only: allow party members to hurt each other |
+| /party friendlyfire off | Leader-only: protect party members from each other (default) |
 | /party kick <member> / promote <member> | Leader-only removal or transfer |
 | /party leave | Leave; leader automatically passes to next member |
 | /party disband confirm | Leader-only, disband |

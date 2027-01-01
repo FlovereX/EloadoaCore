@@ -14,7 +14,7 @@ public final class ProfileSavingTest {
     private static void yes(boolean condition,String label){checks++;if(!condition)throw new AssertionError(label);}
     static void run()throws Exception{
         root=Files.createTempDirectory("core-saving-");
-        burst();stopping();outage();friends();slowDisk();ordering();
+        burst();stopping();outage();friends();slowDisk();ordering();versions();
         System.out.println("PASS: "+checks+" profile saving, outage, shutdown and ordering checks.");
     }
     private static Path data(String name){return root.resolve(name).resolve("profiles.properties");}
@@ -65,6 +65,15 @@ public final class ProfileSavingTest {
         yes(refused&&s.profile(a.id).friends().contains(b.id)&&s.profile(b.id).friends().contains(a.id),"a failed friend change is refused on both sides");
         Files.delete(file.resolve("x"));Files.delete(file);s.flush();
         yes(open(file).profile(a.id).kills()==2&&open(file).profile(a.id).friends().contains(b.id),"a refused friend change does not lose activity");
+    }
+    /** Updating from 0.1.8 and rolling back to it must both keep every profile. */
+    private static void versions()throws Exception{
+        var old=new FakeVelocity(root.resolve("versions"),FakeVelocity.released("EloadoaCore-Velocity-0.1.8.jar"));var a=old.join("Alice");var b=old.join("Bob");
+        kill(old,a);old.run(a,"friend add Bob");old.run(b,"friend accept Alice");
+        var now=boot("versions");now.online.put(a.id,a);yes(now.run(a,"networkprofile").toString().contains("Kills: 1")&&now.run(a,"friend list").toString().contains("Bob"),"0.1.8 profiles load after updating");
+        kill(now,a);now.stop();
+        var back=new FakeVelocity(root.resolve("versions"),FakeVelocity.released("EloadoaCore-Velocity-0.1.8.jar"));back.online.put(a.id,a);
+        yes(back.run(a,"networkprofile").toString().contains("Kills: 2")&&back.run(a,"friend list").toString().contains("Bob"),"profiles load after rolling back to 0.1.8");
     }
     /** The reason for this design: a slow disk must not hold up chat, parties or profiles. */
     private static void slowDisk()throws Exception{
