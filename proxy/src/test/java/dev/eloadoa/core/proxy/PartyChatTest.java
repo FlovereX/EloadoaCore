@@ -131,7 +131,7 @@ public final class PartyChatTest {
         // The same stored profiles load in both directions.
         old.deliver(c.connection,c.player,Wire.request(new Wire.Request(Wire.Kind.KILL,UUID.randomUUID())));
         FakeVelocity now=new FakeVelocity(data,FakeVelocity.build());now.online.put(c.id,c);yes(now.run(c,"networkprofile").toString().contains("Kills: 1"),"0.1.7 profiles load after updating");
-        now.deliver(c.connection,c.player,Wire.request(new Wire.Request(Wire.Kind.KILL,UUID.randomUUID())));
+        now.deliver(c.connection,c.player,Wire.request(new Wire.Request(Wire.Kind.KILL,UUID.randomUUID())));now.stop();
         FakeVelocity back=new FakeVelocity(data,FakeVelocity.released("EloadoaCore-Velocity-0.1.7.jar"));back.online.put(c.id,c);
         yes(back.run(c,"networkprofile").toString().contains("Kills: 2"),"profiles load after rolling back to 0.1.7");
     }
