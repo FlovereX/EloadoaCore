@@ -233,5 +233,6 @@ public final class ProxyTests {
         var full=new NetworkProfile(a,longName,0,0,0,0,0,0,0,10,true,contacts,members);
         yes(Wire.readResponse(Wire.response(new Wire.Response(nonce,full))).profile().equals(full),"maximum bounded Floodgate roster fits wire");
         System.out.println("PASS: "+checks+" proxy, storage, social, protocol, progression and waiting checks.");
+        PartyChatTest.run();
     }
 }
