@@ -293,7 +293,7 @@ To extend to Seven Crowns later: install the matching Paper JAR there, configure
 
 ## Data, maintenance and rollback
 
-Back up the proxy's `plugins/eloadoacore/` directory while stopped. Profiles and reciprocal friendships are stored centrally in `profiles.properties` schema 1. Mutations use atomic replacement; invalid data prevents Core startup without deleting existing data. This file-based model targets a small-to-medium single-proxy network; very large networks or multiple Velocity instances require another storage architecture. Never share the file between running proxies. Stop and remove both JARs to roll back; Core data can remain intact. No guild, claim, economy, or Foreman data migration is performed.
+Back up the proxy's `plugins/eloadoacore/` directory while stopped. Profiles and reciprocal friendships are stored centrally in `profiles.properties` schema 1. Each save replaces the whole file atomically. Friend and privacy changes are saved at once. Activity, kills, deaths, names and last-seen times are saved together every five seconds and when the proxy stops, so a crash can lose the last few seconds of them. If a save fails, the console reports it, the data stays in memory and saving is retried. Always stop the proxy normally; invalid data prevents Core startup without deleting existing data. This file-based model targets a small-to-medium single-proxy network; very large networks or multiple Velocity instances require another storage architecture. Never share the file between running proxies. Stop and remove both JARs to roll back; Core data can remain intact. No guild, claim, economy, or Foreman data migration is performed.
 
 ## Verify before launch
 

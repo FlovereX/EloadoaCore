@@ -41,7 +41,7 @@ public final class FakeVelocity {
             var list=new ArrayList<Wire.MuteQuery>();for(byte[] b:toBackend)if(Wire.isMuteQuery(b))list.add(Wire.readMuteQuery(b));return list;
         }
     }
-    private static final class Task {long due;Runnable run;boolean dead;}
+    private static final class Task {long due,period;Runnable run;boolean dead;}
     final Map<String,SimpleCommand> commands=new HashMap<>();
     final Map<UUID,Client> online=new LinkedHashMap<>();
     final List<String> log=new ArrayList<>();
@@ -60,13 +60,13 @@ public final class FakeVelocity {
         Scheduler scheduler=stub(Scheduler.class,Map.of("buildTask",a->{
             Task t=new Task();t.run=(Runnable)a[1];Scheduler.TaskBuilder[] self=new Scheduler.TaskBuilder[1];
             self[0]=stub(Scheduler.TaskBuilder.class,Map.of("delay",b->{t.due=time+(b[0] instanceof java.time.Duration d?d.toMillis():((java.util.concurrent.TimeUnit)b[1]).toMillis((Long)b[0]));return self[0];},
-                "repeat",b->{t.dead=true;return self[0];},"schedule",b->{tasks.add(t);return stub(ScheduledTask.class,Map.of("cancel",c->{t.dead=true;return null;}));}));
+                "repeat",b->{t.period=b[0] instanceof java.time.Duration d?d.toMillis():((java.util.concurrent.TimeUnit)b[1]).toMillis((Long)b[0]);return self[0];},"schedule",b->{tasks.add(t);return stub(ScheduledTask.class,Map.of("cancel",c->{t.dead=true;return null;}));}));
             return self[0];}));
         var registrar=stub(ChannelRegistrar.class,Map.of());
         ProxyServer proxy=stub(ProxyServer.class,Map.of("getCommandManager",a->manager,"getScheduler",a->scheduler,"getChannelRegistrar",a->registrar,
             "getAllPlayers",a->online.values().stream().map(c->c.player).toList(),
             "getPlayer",a->online.values().stream().filter(c->a[0].equals(c.id)||a[0].equals(c.name)).map(c->c.player).findFirst()));
-        Logger logger=stub(Logger.class,Map.of("error",a->{log.add("ERROR "+Arrays.toString(a));return null;},"warn",a->{log.add("WARN "+Arrays.toString(a));return null;}));
+        Logger logger=stub(Logger.class,Map.of("error",a->{log.add("ERROR "+Arrays.toString(a));return null;},"warn",a->{log.add("WARN "+Arrays.toString(a));return null;},"info",a->{log.add("INFO "+Arrays.toString(a));return null;}));
         Class<?> type=new Loader(source).loadClass("dev.eloadoa.core.proxy.EloadoaCoreProxy");
         plugin=type.getConstructor(ProxyServer.class,Logger.class,Path.class).newInstance(proxy,logger,folder);
         call("initialize",new ProxyInitializeEvent());
@@ -80,10 +80,12 @@ public final class FakeVelocity {
     }
     /** Lets scheduled work run as if this many milliseconds had passed. */
     void pass(long ms){
-        time+=ms;for(Task t:List.copyOf(tasks))if(!t.dead&&t.due<=time){t.dead=true;t.run.run();}
+        time+=ms;for(Task t:List.copyOf(tasks))if(!t.dead&&t.due<=time){if(t.period>0)t.due=time+t.period;else t.dead=true;t.run.run();}
         tasks.removeIf(t->t.dead);
     }
-    int waitingTasks(){return (int)tasks.stream().filter(t->!t.dead).count();}
+    void stop()throws Exception{call("shutdown",new ProxyShutdownEvent());}
+    /** One-off work only. */
+    int waitingTasks(){return (int)tasks.stream().filter(t->!t.dead&&t.period==0).count();}
     Client client(UUID id,String name,String server){
         Client c=new Client(id,name);
         c.player=stub(Player.class,Map.of("getUniqueId",a->c.id,"getUsername",a->c.name,"getCurrentServer",a->Optional.ofNullable(c.connection),
