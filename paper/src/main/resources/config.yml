@@ -9,6 +9,10 @@ stats:
 integrations:
   # Read-only display of the existing Foreman Skript's personal contribution counter.
   foreman: true
+party:
+  # Members of a party cannot hurt each other unless the leader uses /party friendlyfire on.
+  # Needs the same feature on the Velocity proxy. false: never protect on this server.
+  friendly-fire-protection: true
 market:
   enabled: true
   # The directory is readable in the hub; transactions are not enabled by Core.

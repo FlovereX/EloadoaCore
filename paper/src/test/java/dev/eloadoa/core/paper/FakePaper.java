@@ -186,6 +186,7 @@ public final class FakePaper {
         calls.put("hasPermission",a->!c.denied.contains(a[0].toString()));calls.put("isPermissionSet",a->false);
         calls.put("getWorld",a->world);calls.put("kick",a->{c.kicked=true;return null;});calls.put("getGameMode",a->GameMode.SURVIVAL);
         calls.put("sendMessage",a->{Object m=a[a.length-1];c.seen.add(m instanceof String s?s:plain(m));return null;});
+        calls.put("sendActionBar",a->{c.seen.add(plain(a[0]));return null;});
         calls.put("sendPluginMessage",a->{c.sent.add((byte[])a[2]);return null;});
         var view=stub(org.bukkit.inventory.InventoryView.class,Map.of("getTopInventory",a->stub(org.bukkit.inventory.Inventory.class,Map.of())));
         calls.put("getOpenInventory",a->view);
